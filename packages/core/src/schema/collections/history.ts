@@ -19,6 +19,8 @@ export const visit = z.looseObject({
    * browsers add values over time; an unknown value must not invalidate the record.
    */
   transition: z.string().min(1).max(32),
+  /** HIS-5, PRIV-1: the visit was in a private or incognito window (included by the user's choice). */
+  private: z.literal(true).optional(),
 });
 export type Visit = z.infer<typeof visit>;
 

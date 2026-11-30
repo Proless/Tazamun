@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { api, crypto as tzCrypto, history as coreHistory, type schema } from '@tazamun/core';
@@ -9,6 +9,7 @@ import { MemoryStore } from '../../engine/store.ts';
 import { FakeServer } from '../../engine/testing.ts';
 import { IMPORTED_TRANSITION } from './changes.ts';
 import { HistoryModule, IMPORT_CHUNK } from './module.ts';
+import { readQueue } from './private.ts';
 import { DAY_MS, importProgress, initialState, loadState, resetState } from './state.ts';
 
 const NOW = Date.UTC(2026, 10, 30, 12);
@@ -315,5 +316,104 @@ describe('history cursors (REL-3)', () => {
     const half = { ...state, import: { ...state.import, end: NOW - 50 * DAY_MS, entries: 10 } };
     expect(importProgress(half)).toEqual({ done: false, percent: 50, entries: 10 });
     expect(importProgress(undefined)).toBeUndefined();
+  });
+});
+
+describe('history filters (HIS-5, PRIV-1, PRIV-3)', () => {
+  /** A page load finishing in a tab, as `tabs.onUpdated` reports it. */
+  async function pageLoad(url: string, incognito: boolean): Promise<void> {
+    const tab = { id: 1, index: 0, url, title: `Title of ${url}`, incognito } as never;
+    await fakeBrowser.tabs.onUpdated.trigger(1, { status: 'complete' }, tab);
+  }
+
+  async function turnOn(includePrivate: boolean, exclusions: string[] = []): Promise<void> {
+    const settings = await getSettings(browser);
+    await saveSettings(browser, {
+      ...settings,
+      exclusions,
+      modules: { ...settings.modules, history: true },
+      includePrivate: { ...settings.includePrivate, history: includePrivate },
+    });
+  }
+
+  it('leaves private windows out by default', async () => {
+    await turnOn(false);
+    const server = new FakeServer();
+    const a = setup(server, 'dev_A');
+    await a.engine.sync('startup');
+    await pageLoad('https://private.example/', true);
+    await a.engine.sync('local-change');
+    expect(await readQueue(browser)).toEqual([]);
+    expect(server.collection('history').size).toBe(0);
+  });
+
+  it('records private-window page loads, marked private, when the user turned that on', async () => {
+    await turnOn(true, ['bank.example']);
+    const server = new FakeServer();
+    const a = setup(server, 'dev_A');
+    await a.engine.sync('startup');
+    await pageLoad('https://private.example/page#x', true);
+    await pageLoad('https://bank.example/login', true);
+    // Normal windows come from the browser's history, not from tab events.
+    await pageLoad('https://normal.example/', false);
+    await vi.waitFor(async () => {
+      expect(await readQueue(browser)).toHaveLength(2);
+    });
+    expect(a.notified()).toBeGreaterThan(0);
+
+    await a.engine.sync('local-change');
+    expect((await record(a.store, 'https://private.example/page'))?.visits).toEqual([
+      { deviceId: 'dev_A', time: NOW, transition: 'link', private: true },
+    ]);
+    // PRIV-3 applies to private windows as to any other.
+    expect(await record(a.store, 'https://bank.example/login')).toBeUndefined();
+    expect(await record(a.store, 'https://normal.example/')).toBeUndefined();
+    // Consumed once committed; the memory-only queue is empty again.
+    expect(await readQueue(browser)).toEqual([]);
+  });
+
+  it('drops queued private visits when the switch goes off before the next sync', async () => {
+    await turnOn(true);
+    const server = new FakeServer();
+    const a = setup(server, 'dev_A');
+    await a.engine.sync('startup');
+    await pageLoad('https://private.example/', true);
+    await vi.waitFor(async () => {
+      expect(await readQueue(browser)).toHaveLength(1);
+    });
+    await turnOn(false);
+    await a.engine.sync('local-change');
+    expect(await readQueue(browser)).toEqual([]);
+    expect(server.collection('history').size).toBe(0);
+  });
+
+  it('keeps private visits queued during a run for the next one', async () => {
+    await turnOn(true);
+    const store = new MemoryStore();
+    const module = new HistoryModule(browser, () => NOW);
+    module.watch(() => undefined);
+    await pageLoad('https://one.example/', true);
+    await vi.waitFor(async () => {
+      expect(await readQueue(browser)).toHaveLength(1);
+    });
+    const ctx = {
+      accountId,
+      deviceId: 'dev_A',
+      mirror: {
+        get: async (id: string) => {
+          const e = await store.getMirror('history', id);
+          return e?.payload === undefined ? undefined : { id, payload: e.payload as never };
+        },
+        all: () => Promise.resolve([]),
+      },
+      keyedId: idFor,
+    };
+    expect(await module.detectLocalChanges(ctx)).toHaveLength(1);
+    await pageLoad('https://two.example/', true);
+    await vi.waitFor(async () => {
+      expect(await readQueue(browser)).toHaveLength(2);
+    });
+    await module.detectCommitted();
+    expect((await readQueue(browser)).map((v) => v.url)).toEqual(['https://two.example/']);
   });
 });

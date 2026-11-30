@@ -55,7 +55,9 @@ const settings = z.object({
    * PRIV-1: per module, whether private and incognito windows are included on this browser. Off
    * by default; it takes effect only once the browser allows the extension in private windows.
    */
-  includePrivate: z.object({ tabs: z.boolean().default(false) }).prefault({}),
+  includePrivate: z
+    .object({ tabs: z.boolean().default(false), history: z.boolean().default(false) })
+    .prefault({}),
 });
 export type Settings = z.infer<typeof settings>;
 

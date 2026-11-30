@@ -105,6 +105,16 @@ describe('history', () => {
     expect(decode(history, data).status).toBe('ok');
   });
 
+  it('marks private-window visits with private: true only (HIS-5)', () => {
+    const data = (extra: object) => ({
+      url: 'https://example.org/',
+      title: '',
+      visits: [{ ...visit, ...extra }],
+    });
+    expect(decode(history, data({ private: true })).status).toBe('ok');
+    expect(decode(history, data({ private: false })).status).toBe('invalid');
+  });
+
   it('accepts a deletion time and no visits (HIS-8)', () => {
     const data = { url: 'https://example.org/', title: '', visits: [], clearedAt: T };
     expect(decode(history, data).status).toBe('ok');

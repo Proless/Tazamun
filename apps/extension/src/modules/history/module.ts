@@ -12,7 +12,9 @@
  *   visit per page at its last visit time. While it isn't done, the module asks for another run;
  *   the debounce between runs keeps the browser responsive (PERF-3).
  *
- * Private windows: browsers don't record private-window visits in their history, so they never
+ * Private windows (HIS-5, PRIV-1): browsers don't record them in their history. Only when the user
+ * turned on *Include private windows* for history, page loads in private windows are queued from
+ * `tabs.onUpdated` in memory (`private.ts`) and published with `private: true`; otherwise they never
  * reach this module.
  */
 import type { WxtBrowser } from 'wxt/browser';
@@ -21,6 +23,7 @@ import { getSettings } from '../../account/store.ts';
 import type { DetectContext, LocalChange, SyncModule, SyncRecord } from '../../engine/module.ts';
 import { parseExclusions } from '../../lib/exclusions.ts';
 import { IMPORTED_TRANSITION, historyChanges, type BrowserVisits } from './changes.ts';
+import { PrivateQueue, isPrivatePageLoad, type UpdatedTab } from './private.ts';
 import { initialState, loadState, saveState, type HistoryState } from './state.ts';
 
 /** Visits come in bursts (redirects, a page and its frames); also the pause between import chunks. */
@@ -40,11 +43,13 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
   #notify: (() => void) | undefined;
   #listening = false;
   /** The cursors after the last detect, saved once the engine committed its changes. */
-  #pending: HistoryState | undefined;
+  #pending: { state: HistoryState; privateVisits: number } | undefined;
+  readonly #private: PrivateQueue;
 
   constructor(browser: WxtBrowser, now: () => number = () => Date.now()) {
     this.#browser = browser;
     this.#now = now;
+    this.#private = new PrivateQueue(browser);
   }
 
   async detectLocalChanges(
@@ -66,16 +71,35 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
       ? state.import
       : await this.#importChunk(api, state.import, ctx.deviceId, entries);
 
+    // HIS-5, PRIV-1: private-window visits only while the user includes them; otherwise drop any
+    // that were queued before the switch went off.
+    let privateVisits = 0;
+    if (settings.includePrivate.history) {
+      const queued = await this.#private.read();
+      privateVisits = queued.length;
+      for (const v of queued) {
+        entries.push({
+          url: v.url,
+          title: v.title,
+          visits: [{ deviceId: ctx.deviceId, time: v.time, transition: 'link', private: true }],
+        });
+      }
+    } else {
+      await this.#private.clear();
+    }
+
     const changes = await historyChanges(entries, ctx, parseExclusions(settings.exclusions));
-    this.#pending = { ...state, captureFrom, import: imported };
+    this.#pending = { state: { ...state, captureFrom, import: imported }, privateVisits };
     return changes;
   }
 
   async detectCommitted(): Promise<void> {
-    const state = this.#pending;
+    const pending = this.#pending;
     this.#pending = undefined;
-    if (state === undefined) return;
+    if (pending === undefined) return;
+    const { state } = pending;
     await saveState(this.#browser, state);
+    await this.#private.consume(pending.privateVisits);
     // HIS-3: the next chunk after the debounce, not in this run, so the browser stays responsive.
     if (!state.import.done) this.#notify?.();
   }
@@ -99,6 +123,10 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
   watch(notify: () => void): void {
     this.#notify = notify;
     this.#listen();
+    // HIS-5: private windows aren't in the browser's history; their page loads come from tabs.
+    this.#browser.tabs.onUpdated.addListener((_id, change, tab) => {
+      if (isPrivatePageLoad(change, tab)) void this.#queuePrivate(tab, notify);
+    });
     // WXT's fake browser has no `permissions` API (apps/extension/CLAUDE.md).
     const permissions = (this.#browser as { permissions?: Partial<WxtBrowser['permissions']> })
       .permissions;
@@ -108,6 +136,16 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
         notify();
       }
     });
+  }
+
+  /** Queue a private page load, only if history and its private switch are on (PRIV-1). */
+  async #queuePrivate(tab: UpdatedTab, notify: () => void): Promise<void> {
+    const settings = await getSettings(this.#browser);
+    if (!settings.modules.history || !settings.includePrivate.history || tab.url === undefined) {
+      return;
+    }
+    await this.#private.add({ url: tab.url, title: tab.title ?? '', time: this.#now() });
+    notify();
   }
 
   #listen(): void {

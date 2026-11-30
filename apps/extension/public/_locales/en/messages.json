@@ -235,6 +235,14 @@
     "message": "Sync the pages you visit with your other browsers. Turning it on asks for access to this browser's history. Searching synced history comes in a later version.",
     "description": "Module description: history."
   },
+  "privateWindowsHistory": {
+    "message": "Include private windows",
+    "description": "Switch: record pages visited in private or incognito windows in synced history."
+  },
+  "privateWindowsHistoryHelp": {
+    "message": "Browsers keep no history of private windows. With this on, Tazamun records the pages you open there and syncs them, marked as private, until you turn it off.",
+    "description": "Help for the switch that includes private windows in history."
+  },
   "historyImportDays": {
     "message": "Import history from the last",
     "description": "Label of the choice how far back the first history import reads; followed by a number of days."
