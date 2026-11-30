@@ -1,7 +1,8 @@
 /**
  * `history` collection (HIS-1, HIS-2): one record per normalized URL. The record ID is an HMAC of
- * the normalized URL (computed by the crypto module), so the same page from different browsers
- * merges without the server learning the URL.
+ * the normalized URL (`history.historyRecordKey`), so the same page from different browsers
+ * merges without the server learning the URL. Version 1 uses URL normalization format v1
+ * (ADR-0013); changing the normalization needs a new version.
  */
 import { z } from 'zod';
 import { defineCollection } from '../payload.ts';
@@ -22,6 +23,7 @@ export const visit = z.looseObject({
 export type Visit = z.infer<typeof visit>;
 
 export const historyData = z.looseObject({
+  /** The normalized URL (`history.normalizeHistoryUrl`), the same on every device. */
   url: browserUrl,
   /** The most recent title. */
   title: z.string(),

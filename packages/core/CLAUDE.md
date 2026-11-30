@@ -38,6 +38,13 @@ Read this before changing anything in `packages/core`. The repository-wide rules
 - Argon2id with 64 MiB is slow on purpose (about 0.5–1 s). Expose it so callers run it only at sign-in and unlock, never per sync.
 - Test vectors live in `test/vectors/`: Argon2id from the reference implementation's `test.c` (RFC 9106's own vector needs associated data, which `hash-wasm` doesn't support), HKDF from RFC 5869, HMAC from RFC 4231, AES-GCM from Wycheproof.
 
+### History URLs
+- **`normalizeHistoryUrl` is a stored format** ([ADR-0013](../../docs/adr/0013-history-url-normalization.md)): every history record ID is an HMAC of its output. `test/vectors/tazamun-history-url-v1.json` pins the rules and the IDs. A failing vector means existing records would split from new visits: revert, or plan format v2 (new ADR, `history` collection version bump, a migration that re-keys records).
+- Don't "improve" it casually: stripping tracking parameters, decoding `%7E`, dropping trailing slashes or lowercasing the path all merge pages that may differ, and all change IDs.
+- The rules lean on the WHATWG `URL` parser. The vectors run in Node, Chromium and Firefox so a parser difference shows up in CI; add a vector for any edge case a bug report finds.
+- Pass the URL as the browser reports it. Scheme and exclusion filtering (TAB-3, HIS-5) happen in the extension before this; the scheme check here is a second line of defence.
+- `HistoryUrlError` never carries the URL (rule 5).
+
 ### API client and account flows
 - **Validate every response** with the `schema` body, also on success. A hostile or broken server must not hand the extension malformed data; the client throws `NetworkError` (`kind: 'invalid-response'`) with field paths only, never values.
 - Errors carry the HTTP status, the stable `code` and the server's message. Never put request or response bodies, tokens or keys into an error (rule 5).

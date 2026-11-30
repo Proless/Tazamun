@@ -1,0 +1,139 @@
+{
+  "source": "Tazamun history URL normalization v1 (HIS-1, ADR-0013). Expected URLs written by hand from the rules in ADR-0013; record IDs computed independently with node:crypto (HKDF-SHA256 with info \"tazamun/v1/id/history\" over the format-v1 account key, then HMAC-SHA256 truncated to 16 bytes). These values decide every history record ID: if a test fails, the format changed, which needs a migration.",
+  "accountKeyHex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+  "normalize": [
+    {
+      "note": "scheme and host lowercased, path and query case kept, fragment dropped",
+      "input": "HTTPS://Example.ORG/Path/Page?Q=1#frag",
+      "expected": "https://example.org/Path/Page?Q=1"
+    },
+    {
+      "note": "default https port dropped",
+      "input": "https://example.org:443/",
+      "expected": "https://example.org/"
+    },
+    {
+      "note": "default http port dropped",
+      "input": "http://example.org:80/a",
+      "expected": "http://example.org/a"
+    },
+    {
+      "note": "other ports kept",
+      "input": "http://example.org:8080/a",
+      "expected": "http://example.org:8080/a"
+    },
+    {
+      "note": "default ftp port dropped",
+      "input": "ftp://Example.org:21/file",
+      "expected": "ftp://example.org/file"
+    },
+    {
+      "note": "empty path becomes /",
+      "input": "https://example.org",
+      "expected": "https://example.org/"
+    },
+    {
+      "note": "trailing slash kept",
+      "input": "https://example.org/a/",
+      "expected": "https://example.org/a/"
+    },
+    {
+      "note": "no trailing slash added",
+      "input": "https://example.org/a",
+      "expected": "https://example.org/a"
+    },
+    {
+      "note": "credentials dropped",
+      "input": "https://user:secret@example.org/x",
+      "expected": "https://example.org/x"
+    },
+    {
+      "note": "dot segments resolved",
+      "input": "https://example.org/a/./b/../c",
+      "expected": "https://example.org/a/c"
+    },
+    {
+      "note": "international host to punycode",
+      "input": "https://bücher.example/",
+      "expected": "https://xn--bcher-kva.example/"
+    },
+    {
+      "note": "percent-escapes uppercased in path and query",
+      "input": "https://example.org/caf%c3%a9?q=%2f",
+      "expected": "https://example.org/caf%C3%A9?q=%2F"
+    },
+    {
+      "note": "non-ASCII path percent-encoded",
+      "input": "https://example.org/café",
+      "expected": "https://example.org/caf%C3%A9"
+    },
+    {
+      "note": "unreserved escapes are not decoded",
+      "input": "https://example.org/%7e",
+      "expected": "https://example.org/%7E"
+    },
+    {
+      "note": "spaces percent-encoded",
+      "input": "https://example.org/a b?x=a b",
+      "expected": "https://example.org/a%20b?x=a%20b"
+    },
+    {
+      "note": "query kept as is, tracking parameters and order included",
+      "input": "https://example.org/?utm_source=x&b=2&a=1",
+      "expected": "https://example.org/?utm_source=x&b=2&a=1"
+    },
+    {
+      "note": "empty query kept",
+      "input": "https://example.org/?",
+      "expected": "https://example.org/?"
+    },
+    {
+      "note": "empty fragment dropped",
+      "input": "https://example.org/#",
+      "expected": "https://example.org/"
+    },
+    {
+      "note": "IPv6 canonicalized",
+      "input": "https://[2001:DB8::0:1]/",
+      "expected": "https://[2001:db8::1]/"
+    },
+    { "note": "IPv4 canonicalized", "input": "http://0x7f.1/", "expected": "http://127.0.0.1/" },
+    {
+      "note": "trailing dot in host kept",
+      "input": "https://EXAMPLE.org./",
+      "expected": "https://example.org./"
+    }
+  ],
+  "reject": [
+    { "input": "chrome://settings/", "reason": "scheme" },
+    { "input": "about:blank", "reason": "scheme" },
+    { "input": "file:///etc/hosts", "reason": "scheme" },
+    { "input": "moz-extension://abc/page.html", "reason": "scheme" },
+    { "input": "javascript:alert(1)", "reason": "scheme" },
+    { "input": "data:text/plain,hello", "reason": "scheme" },
+    { "input": "not a url", "reason": "invalid" },
+    { "input": "", "reason": "invalid" }
+  ],
+  "ids": [
+    {
+      "input": "https://example.org/",
+      "url": "https://example.org/",
+      "id": "1A1y8o02_HltJmCbVg9GnA"
+    },
+    {
+      "input": "HTTPS://Example.ORG/Path/Page?Q=1#frag",
+      "url": "https://example.org/Path/Page?Q=1",
+      "id": "e2GDEILx6ds7pa2-jD-3yA"
+    },
+    {
+      "input": "https://bücher.example",
+      "url": "https://xn--bcher-kva.example/",
+      "id": "uAtxO6fl3I-tH-gz07wydg"
+    },
+    {
+      "input": "https://user:pw@example.org/caf%c3%a9?q=%2f#top",
+      "url": "https://example.org/caf%C3%A9?q=%2F",
+      "id": "PWI4fN5bljUP_eG9hhFjXg"
+    }
+  ]
+}
