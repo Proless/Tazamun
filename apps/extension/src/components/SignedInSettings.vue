@@ -54,6 +54,7 @@ const IMPORT_DAY_CHOICES = [30, 90, 180, 365] as const;
 const historyOn = ref(false);
 const historyDays = ref(90);
 const historyDenied = ref(false);
+const historyPrivate = ref(false);
 const historyProgress = ref<ImportProgress | undefined>();
 const deviceName = ref(props.account.deviceName);
 const nameResult = ref<ActionResult | undefined>();
@@ -89,6 +90,7 @@ async function loadSettings(): Promise<void> {
   tabsPrivate.value = settings.includePrivate.tabs;
   historyOn.value = settings.modules.history;
   historyDays.value = settings.historyImportDays;
+  historyPrivate.value = settings.includePrivate.history;
   historyProgress.value = importProgress(await loadState(browser));
   privateAllowed.value = await privateAccessAllowed(browser);
   exclusionsText.value = settings.exclusions.join('\n');
@@ -233,6 +235,10 @@ function onHistoryToggle(): void {
     await setHistoryEnabled(browser, true, historyDays.value);
     historyOn.value = true;
   });
+}
+
+async function changeHistoryPrivate(): Promise<void> {
+  await setIncludePrivate(browser, 'history', historyPrivate.value);
 }
 
 const historyProgressText = computed(() => {
@@ -425,6 +431,21 @@ async function revoke(device: schema.Device): Promise<void> {
         <span class="muted hint block">{{ t('moduleHistoryHelp') }}</span>
       </span>
     </label>
+    <label class="check nested">
+      <input
+        v-model="historyPrivate"
+        type="checkbox"
+        :disabled="!historyOn"
+        @change="changeHistoryPrivate"
+      />
+      <span>
+        {{ t('privateWindowsHistory') }}
+        <span class="muted hint block">{{ t('privateWindowsHistoryHelp') }}</span>
+      </span>
+    </label>
+    <p v-if="historyPrivate && !privateAllowed" role="alert" class="warning-box nested">
+      {{ t('privateWindowsNotAllowed') }}
+    </p>
     <label class="nested">
       {{ t('historyImportDays') }}
       <select v-model.number="historyDays" :disabled="historyOn">

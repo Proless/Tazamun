@@ -47,7 +47,7 @@ Rough estimates assume one developer working evenings. Each phase ends with **ex
 - [x] History record IDs via HMAC of the normalized URL (HIS-1). Write the **URL normalization** rules down and test them. *(Format v1, [ADR-0013](adr/0013-history-url-normalization.md); `history` module in `packages/core`.)*
 - [x] Payload with capped visits and union merge, with property tests (HIS-2). *(`merge.mergeHistory`; deletions as a `clearedAt` watermark, [ADR-0014](adr/0014-history-merge-and-deletion-watermark.md).)*
 - [x] Chunked first import with progress UI; `onVisited` capture (HIS-3, HIS-4, PERF-3). *(`src/modules/history/`; PERF-3 at 50,000 entries still to be measured in a real browser.)*
-- [ ] Filters for exclusions and schemes, and private windows only when the user turns that on (HIS-5, PRIV-1, PRIV-3).
+- [x] Filters for exclusions and schemes, and private windows only when the user turns that on (HIS-5, PRIV-1, PRIV-3). *(Private visits from tab events, memory-only queue, `private: true` on the visit.)*
 - [ ] Retention and `expiresAt`; tombstones; propagating native deletions; the "clear all" prompt (HIS-7…10).
 - [ ] Local IndexedDB index and search; popup search; `tz` address-bar keyword (HIS-11, HIS-12, UI-5).
 - [ ] Read-only history on Firefox for Android: pull, index and search other browsers' history (MOB-5).
