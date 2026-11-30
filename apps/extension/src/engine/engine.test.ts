@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { api, crypto as tzCrypto, hlc, schema } from '@tazamun/core';
+import { api, crypto as tzCrypto, hlc, merge, schema } from '@tazamun/core';
 import { SyncEngine, type EngineSession, type EngineStatus } from './engine.ts';
 import type { AnyModule } from './module.ts';
 import {
@@ -537,5 +537,85 @@ describe('detect context for keyed modules (HIS-1)', () => {
     // Committed to the outbox (not yet pushed: seq 0) before the module moves its cursor.
     expect(events).toEqual(['detect', 'committed:0']);
     expect(await a.store.getMirror('history', keyed ?? '')).toBeDefined();
+  });
+});
+
+describe('record expiry (HIS-7)', () => {
+  const DAY = 86_400_000;
+  type History = schema.HistoryData;
+
+  /** A history-like module: publishes `next` once, merges by visit union, expires 30 days after the latest visit. */
+  function expiringModule(): AnyModule & { next: { id: string; data: History }[] } {
+    const module = {
+      collection: schema.COLLECTIONS.history,
+      next: [] as { id: string; data: History }[],
+      detectLocalChanges() {
+        const changes = module.next;
+        module.next = [];
+        return Promise.resolve(changes);
+      },
+      merge: (local: schema.Payload<History> | undefined, remote: schema.Payload<History>) =>
+        merge.mergeHistory(local, remote),
+      apply: () => Promise.resolve(),
+      expiry: () =>
+        Promise.resolve((payload: schema.LivePayload<History>) =>
+          payload.data.visits.length === 0
+            ? undefined
+            : Math.max(...payload.data.visits.map((v) => v.time)) + 30 * DAY,
+        ),
+    };
+    return module;
+  }
+
+  const page = (deviceId: string, time: number): History => ({
+    url: 'https://example.org/',
+    title: '',
+    visits: [{ deviceId, time, transition: 'link' }],
+  });
+  const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+  it('sends the module expiry with local changes and with merge results pushed back', async () => {
+    const server = new FakeServer();
+    const modA = expiringModule();
+    const modB = expiringModule();
+    const a = device(server, 'dev_A', [modA]);
+    const b = device(server, 'dev_B', [modB]);
+    const t = a.clock.now;
+
+    modA.next = [{ id: 'page', data: page('dev_A', t - 2 * DAY) }];
+    await a.engine.sync('local-change');
+    expect(server.collection('history').get('page')?.expiresAt).toBe(iso(t - 2 * DAY + 30 * DAY));
+
+    // B overwrites the record with only its own visit; A merges both and pushes the union back,
+    // with the union's expiry (ENG-8). Without the hook the push-back would drop the expiry.
+    modB.next = [{ id: 'page', data: page('dev_B', t - 5 * DAY) }];
+    await b.engine.sync('local-change');
+    await a.engine.sync('alarm');
+    const stored = server.collection('history').get('page');
+    expect(stored?.expiresAt).toBe(iso(t - 2 * DAY + 30 * DAY));
+  });
+
+  it('removes expired records from the mirror once a day, without pushing anything', async () => {
+    const server = new FakeServer();
+    const mod = expiringModule();
+    const a = device(server, 'dev_A', [mod]);
+    const t = a.clock.now;
+    mod.next = [
+      // Expires half a day from now.
+      { id: 'old', data: page('dev_A', t - 29.5 * DAY) },
+      { id: 'new', data: page('dev_A', t - DAY) },
+    ];
+    await a.engine.sync('local-change');
+    const seq = server.seq;
+
+    // "old" has expired, but the last sweep (in the run above) is less than a day ago.
+    a.clock.now = t + 0.75 * DAY;
+    await a.engine.sync('alarm');
+    expect(await a.store.getMirror('history', 'old')).toBeDefined();
+    a.clock.now = t + DAY;
+    await a.engine.sync('alarm');
+    expect(await a.store.getMirror('history', 'old')).toBeUndefined();
+    expect(await a.store.getMirror('history', 'new')).toBeDefined();
+    expect(server.seq).toBe(seq);
   });
 });

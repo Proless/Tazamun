@@ -257,6 +257,18 @@
       }
     }
   },
+  "historyRetention": {
+    "message": "Keep synced history for",
+    "description": "Label of the choice how long synced history is kept after a page's last visit; followed by a number of days or Forever."
+  },
+  "historyRetentionForever": {
+    "message": "Forever",
+    "description": "Choice: keep synced history without an expiry."
+  },
+  "historyRetentionHelp": {
+    "message": "Pages not visited for this long are removed from Tazamun, never from your browsers. Pages this browser syncs get this setting, so use the same one on all your browsers.",
+    "description": "Help for the history retention choice."
+  },
   "historyPermissionDenied": {
     "message": "History stays off: access to this browser's history wasn't granted.",
     "description": "Shown when the user declines the history permission."

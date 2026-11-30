@@ -88,6 +88,13 @@ export interface SyncModule<Data> {
    * this device's data for it from the server. Return the deletions; the engine publishes them.
    */
   retire?(ctx: DetectContext<Data>): Promise<LocalChange<Data>[]>;
+  /**
+   * Optional (HIS-7): how long the server keeps this module's live records. Called once per run;
+   * the returned function gives a record's expiry in ms since the epoch, or undefined for none.
+   * The engine sends it with every live record it pushes (local changes, merge results, restores)
+   * and removes expired records from the mirror once a day, without pushing anything.
+   */
+  expiry?(): Promise<(payload: schema.LivePayload<Data>) => number | undefined>;
   /** Debounce for this module's change events; default PUSH_DEBOUNCE_MS (ENG-4). */
   readonly debounceMs?: number;
 }

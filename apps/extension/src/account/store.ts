@@ -52,6 +52,11 @@ const settings = z.object({
   /** HIS-3: how many days of the browser's history the first import reads. */
   historyImportDays: z.number().int().min(1).max(3650).default(90),
   /**
+   * HIS-7: how long synced history is kept after a page's last visit, in days; 0 keeps it forever.
+   * Applies to the records this browser writes and to its own copy.
+   */
+  historyRetentionDays: z.number().int().min(0).max(3650).default(365),
+  /**
    * PRIV-1: per module, whether private and incognito windows are included on this browser. Off
    * by default; it takes effect only once the browser allows the extension in private windows.
    */

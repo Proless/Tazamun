@@ -417,3 +417,45 @@ describe('history filters (HIS-5, PRIV-1, PRIV-3)', () => {
     expect((await readQueue(browser)).map((v) => v.url)).toEqual(['https://two.example/']);
   });
 });
+
+describe('history retention (HIS-7)', () => {
+  const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+  it('pushes each page with an expiry one year after its latest visit', async () => {
+    visit('https://example.org/', NOW - 10 * DAY_MS);
+    visit('https://example.org/', NOW - 3 * DAY_MS);
+    const server = new FakeServer();
+    const a = setup(server, 'dev_A');
+    await a.engine.sync('startup');
+    const id = await idFor('https://example.org/');
+    expect(server.collection('history').get(id)?.expiresAt).toBe(
+      iso(NOW - 3 * DAY_MS + 365 * DAY_MS),
+    );
+  });
+
+  it("doesn't import or publish visits already past retention", async () => {
+    await saveSettings(browser, {
+      ...(await getSettings(browser)),
+      historyImportDays: 365,
+      historyRetentionDays: 30,
+    });
+    visit('https://recent.example/', NOW - 20 * DAY_MS);
+    visit('https://stale.example/', NOW - 40 * DAY_MS);
+    const a = setup(new FakeServer(), 'dev_A');
+    await a.engine.sync('startup');
+    expect(await record(a.store, 'https://recent.example/')).toBeDefined();
+    expect(await record(a.store, 'https://stale.example/')).toBeUndefined();
+    // The import window itself was clamped to the retention period.
+    expect((await loadState(browser))?.import.start).toBe(NOW - 30 * DAY_MS);
+  });
+
+  it('keeps history forever with retention 0', async () => {
+    await saveSettings(browser, { ...(await getSettings(browser)), historyRetentionDays: 0 });
+    visit('https://example.org/', NOW - DAY_MS);
+    const server = new FakeServer();
+    const a = setup(server, 'dev_A');
+    await a.engine.sync('startup');
+    const id = await idFor('https://example.org/');
+    expect(server.collection('history').get(id)?.expiresAt).toBeUndefined();
+  });
+});
