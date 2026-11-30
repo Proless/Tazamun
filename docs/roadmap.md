@@ -44,7 +44,7 @@ Rough estimates assume one developer working evenings. Each phase ends with **ex
 - [ ] Module capabilities (write, read, none), detected from the APIs present; generic handling in the engine and options page (MOB-2, MOB-6).
 - [ ] Tabs without `windows`: one window from `tabs.query`, `tabs` events only, open a window's tabs one by one (MOB-3, MOB-4).
 - [ ] Popup, options page and onboarding at 360 px and by touch (MOB-7). Kill and resume on Android loses nothing (MOB-9).
-- [ ] History record IDs via HMAC of the normalized URL (HIS-1). Write the **URL normalization** rules down and test them (see the pitfalls below).
+- [x] History record IDs via HMAC of the normalized URL (HIS-1). Write the **URL normalization** rules down and test them. *(Format v1, [ADR-0013](adr/0013-history-url-normalization.md); `history` module in `packages/core`.)*
 - [ ] Payload with capped visits and union merge, with property tests (HIS-2).
 - [ ] Chunked first import with progress UI; `onVisited` capture (HIS-3, HIS-4, PERF-3).
 - [ ] Filters for exclusions and schemes, and private windows only when the user turns that on (HIS-5, PRIV-1, PRIV-3).
