@@ -104,6 +104,23 @@ describe('history', () => {
     };
     expect(decode(history, data).status).toBe('ok');
   });
+
+  it('accepts a deletion time and no visits (HIS-8)', () => {
+    const data = { url: 'https://example.org/', title: '', visits: [], clearedAt: T };
+    expect(decode(history, data).status).toBe('ok');
+    expect(decode(history, { ...data, clearedAt: -1 }).status).toBe('invalid');
+  });
+
+  it('keeps fields it does not know, on the record and on visits', () => {
+    const data = {
+      url: 'https://example.org/',
+      title: '',
+      visits: [{ ...visit, future: 1 }],
+      future: 'kept',
+    };
+    const result = decode(history, data);
+    expect(result.status === 'ok' && !result.payload.deleted && result.payload.data).toEqual(data);
+  });
 });
 
 describe('extensions', () => {

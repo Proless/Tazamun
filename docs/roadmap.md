@@ -45,7 +45,7 @@ Rough estimates assume one developer working evenings. Each phase ends with **ex
 - [ ] Tabs without `windows`: one window from `tabs.query`, `tabs` events only, open a window's tabs one by one (MOB-3, MOB-4).
 - [ ] Popup, options page and onboarding at 360 px and by touch (MOB-7). Kill and resume on Android loses nothing (MOB-9).
 - [x] History record IDs via HMAC of the normalized URL (HIS-1). Write the **URL normalization** rules down and test them. *(Format v1, [ADR-0013](adr/0013-history-url-normalization.md); `history` module in `packages/core`.)*
-- [ ] Payload with capped visits and union merge, with property tests (HIS-2).
+- [x] Payload with capped visits and union merge, with property tests (HIS-2). *(`merge.mergeHistory`; deletions as a `clearedAt` watermark, [ADR-0014](adr/0014-history-merge-and-deletion-watermark.md).)*
 - [ ] Chunked first import with progress UI; `onVisited` capture (HIS-3, HIS-4, PERF-3).
 - [ ] Filters for exclusions and schemes, and private windows only when the user turns that on (HIS-5, PRIV-1, PRIV-3).
 - [ ] Retention and `expiresAt`; tombstones; propagating native deletions; the "clear all" prompt (HIS-7…10).

@@ -17,6 +17,7 @@ Each ADR records one decision that is hard to reverse: the context, the decision
 | [0011](0011-private-browsing-choice-and-no-send-tab.md) | Private browsing is the user's choice; send tab is removed | Accepted |
 | [0012](0012-firefox-for-android-in-1-0.md) | Firefox for Android is a 1.0 target, as a partial device | Accepted |
 | [0013](0013-history-url-normalization.md) | History URL normalization, format v1 | Accepted |
+| [0014](0014-history-merge-and-deletion-watermark.md) | History merge: visit union with a deletion watermark | Accepted |
 
 Template for new ADRs:
 
