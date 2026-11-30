@@ -13,6 +13,12 @@ import { clockNotice, statusMessageKey } from '../engine/status.ts';
 import { EXCLUSION_EXAMPLES } from '../lib/exclusions.ts';
 import { t, uiLocale } from '../lib/i18n.ts';
 import { readStatus, requestSync, togglePaused, watchStatus } from '../lib/sync-client.ts';
+import {
+  HISTORY_STATE_KEY,
+  importProgress,
+  loadState,
+  type ImportProgress,
+} from '../modules/history/state.ts';
 import { formatLastSeen } from '../modules/tabs/view.ts';
 import {
   changeUsername,
@@ -20,6 +26,8 @@ import {
   newRecoveryKey,
   orderDevices,
   privateAccessAllowed,
+  requestHistoryPermission,
+  setHistoryEnabled,
   setIncludePrivate,
   parseExclusionText,
   renameThisDevice,
@@ -41,6 +49,12 @@ const tabsOn = ref(true);
 const tabsPrivate = ref(false);
 const privateAllowed = ref(true);
 const confirmingTabsOff = ref(false);
+/** HIS-3: choices for how far back the first import reads. */
+const IMPORT_DAY_CHOICES = [30, 90, 180, 365] as const;
+const historyOn = ref(false);
+const historyDays = ref(90);
+const historyDenied = ref(false);
+const historyProgress = ref<ImportProgress | undefined>();
 const deviceName = ref(props.account.deviceName);
 const nameResult = ref<ActionResult | undefined>();
 const exclusionsText = ref('');
@@ -73,14 +87,26 @@ async function loadSettings(): Promise<void> {
   rememberKey.value = settings.rememberKey;
   tabsOn.value = settings.modules.tabs;
   tabsPrivate.value = settings.includePrivate.tabs;
+  historyOn.value = settings.modules.history;
+  historyDays.value = settings.historyImportDays;
+  historyProgress.value = importProgress(await loadState(browser));
   privateAllowed.value = await privateAccessAllowed(browser);
   exclusionsText.value = settings.exclusions.join('\n');
+}
+
+function onStorageChange(changes: Record<string, unknown>): void {
+  if (HISTORY_STATE_KEY in changes) {
+    void loadState(browser).then((state) => {
+      historyProgress.value = importProgress(state);
+    });
+  }
 }
 
 onMounted(async () => {
   stopWatching = watchStatus(browser, (next) => {
     status.value = next;
   });
+  browser.storage.onChanged.addListener(onStorageChange);
   status.value = await readStatus(browser);
   await loadSettings();
   const [info, list] = await Promise.all([loadAccountInfo(browser), loadDevices(browser)]);
@@ -150,6 +176,7 @@ const recoveryError = computed(() => {
 
 onUnmounted(() => {
   stopWatching?.();
+  browser.storage.onChanged.removeListener(onStorageChange);
 });
 
 // ---- This browser ----------------------------------------------------------------------------
@@ -190,6 +217,31 @@ function onTabsToggle(): void {
 async function changeTabsPrivate(): Promise<void> {
   await setIncludePrivate(browser, 'tabs', tabsPrivate.value);
 }
+
+/** HIS-3: turning history on asks for the `history` permission first, inside the click. */
+function onHistoryToggle(): void {
+  if (!historyOn.value) {
+    void setHistoryEnabled(browser, false);
+    return;
+  }
+  // No await before this call: the browser grants permissions only during the click.
+  const granted = requestHistoryPermission(browser);
+  historyOn.value = false;
+  void granted.then(async (ok) => {
+    historyDenied.value = !ok;
+    if (!ok) return;
+    await setHistoryEnabled(browser, true, historyDays.value);
+    historyOn.value = true;
+  });
+}
+
+const historyProgressText = computed(() => {
+  const p = historyProgress.value;
+  if (!historyOn.value || p === undefined) return '';
+  return p.done
+    ? t('historyImported', [String(p.entries)])
+    : t('historyImporting', [String(p.percent), String(p.entries)]);
+});
 
 async function turnTabsOff(deleteFromServer: boolean): Promise<void> {
   confirmingTabsOff.value = false;
@@ -366,6 +418,27 @@ async function revoke(device: schema.Device): Promise<void> {
         </button>
       </div>
     </div>
+    <label class="check">
+      <input v-model="historyOn" type="checkbox" @change="onHistoryToggle" />
+      <span>
+        {{ t('moduleHistory') }}
+        <span class="muted hint block">{{ t('moduleHistoryHelp') }}</span>
+      </span>
+    </label>
+    <label class="nested">
+      {{ t('historyImportDays') }}
+      <select v-model.number="historyDays" :disabled="historyOn">
+        <option v-for="days in IMPORT_DAY_CHOICES" :key="days" :value="days">
+          {{ t('historyImportDaysOption', [String(days)]) }}
+        </option>
+      </select>
+    </label>
+    <p v-if="historyDenied" role="alert" class="warning-box nested">
+      {{ t('historyPermissionDenied') }}
+    </p>
+    <p v-if="historyProgressText" role="status" class="muted hint nested">
+      {{ historyProgressText }}
+    </p>
     <p class="muted hint">{{ t('modulesLater') }}</p>
   </section>
 

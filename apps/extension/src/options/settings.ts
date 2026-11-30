@@ -17,6 +17,7 @@ import {
 } from '../account/store.ts';
 import type { SyncMessage } from '../background/sync.ts';
 import { parseExclusion } from '../lib/exclusions.ts';
+import { resetState } from '../modules/history/state.ts';
 import { validateDeviceName, validateUsername } from '../onboarding/form.ts';
 
 export type ActionResult = { ok: true } | { ok: false; error: 'invalid' | 'signed-out' | 'failed' };
@@ -151,6 +152,38 @@ export async function setModuleEnabled(
     const message: SyncMessage = { type: 'retire', collection: module };
     await browser.runtime.sendMessage(message);
   }
+}
+
+/**
+ * HIS-3: ask for the optional `history` permission (SRS 2.7). Call it first thing in the click
+ * handler, before any `await`: browsers grant permissions only during the user's gesture.
+ */
+export function requestHistoryPermission(browser: WxtBrowser): Promise<boolean> {
+  try {
+    return browser.permissions.request({ permissions: ['history'] }).catch(() => false);
+  } catch {
+    return Promise.resolve(false);
+  }
+}
+
+/**
+ * Turn history on or off on this device. Turning it on starts a fresh import of the last
+ * `importDays` days (HIS-3); visits this device already synced aren't counted twice. Turning it
+ * off keeps what was synced: history records are shared by all devices, so there's no record of
+ * this device's to delete (PRIV-2 offers deletion where a module has one).
+ */
+export async function setHistoryEnabled(
+  browser: WxtBrowser,
+  enabled: boolean,
+  importDays?: number,
+): Promise<void> {
+  const settings = await getSettings(browser);
+  if (enabled) await resetState(browser);
+  await saveSettings(browser, {
+    ...settings,
+    modules: { ...settings.modules, history: enabled },
+    ...(importDays === undefined ? {} : { historyImportDays: importDays }),
+  });
 }
 
 /**

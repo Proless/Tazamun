@@ -32,8 +32,8 @@ const storedAccount = z.object({
 });
 export type StoredAccount = z.infer<typeof storedAccount>;
 
-/** Module IDs that exist in this version. History, bookmarks and extensions follow (P2–P5). */
-export const MODULES = ['tabs'] as const;
+/** Module IDs that exist in this version. Bookmarks and extensions follow (P4, P5). */
+export const MODULES = ['tabs', 'history'] as const;
 export type ModuleId = (typeof MODULES)[number];
 
 const settings = z.object({
@@ -42,7 +42,15 @@ const settings = z.object({
   paused: z.boolean().default(false),
   /** PRIV-3, TAB-3: sites that never leave this device (patterns: `src/lib/exclusions.ts`). */
   exclusions: z.array(z.string().max(500)).max(1000).default([]),
-  modules: z.object({ tabs: z.boolean().default(true) }).prefault({}),
+  /**
+   * ENG-12. History is off until the user turns it on, because it needs the optional `history`
+   * permission (SRS 2.7).
+   */
+  modules: z
+    .object({ tabs: z.boolean().default(true), history: z.boolean().default(false) })
+    .prefault({}),
+  /** HIS-3: how many days of the browser's history the first import reads. */
+  historyImportDays: z.number().int().min(1).max(3650).default(90),
   /**
    * PRIV-1: per module, whether private and incognito windows are included on this browser. Off
    * by default; it takes effect only once the browser allows the extension in private windows.

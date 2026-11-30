@@ -501,3 +501,41 @@ describe('policy', () => {
     expect(mixed.map((b) => b.map((x) => x.collection))).toEqual([['tabs', 'tabs'], ['history']]);
   });
 });
+
+describe('detect context for keyed modules (HIS-1)', () => {
+  it('gives modules keyed IDs and confirms the commit after the changes are stored', async () => {
+    const server = new FakeServer();
+    const events: string[] = [];
+    let keyed: string | undefined;
+    const module: AnyModule = {
+      collection: schema.COLLECTIONS.history,
+      async detectLocalChanges(ctx) {
+        events.push('detect');
+        keyed = await ctx.keyedId('https://example.org/');
+        return [
+          {
+            id: keyed,
+            data: {
+              url: 'https://example.org/',
+              title: '',
+              visits: [{ deviceId: 'dev_A', time: 1, transition: 'link' }],
+            },
+          },
+        ];
+      },
+      detectCommitted() {
+        events.push(`committed:${String(server.seq)}`);
+        return Promise.resolve();
+      },
+      merge: (_local, remote: unknown) => remote as never,
+      apply: () => Promise.resolve(),
+    };
+    const a = device(server, 'dev_A', [module]);
+    await a.engine.sync('local-change');
+    const idKey = await (await tzCrypto.deriveAccountKeys(ACCOUNT_KEY)).historyIdKey();
+    expect(keyed).toBe(await tzCrypto.keyedId(idKey, 'https://example.org/'));
+    // Committed to the outbox (not yet pushed: seq 0) before the module moves its cursor.
+    expect(events).toEqual(['detect', 'committed:0']);
+    expect(await a.store.getMirror('history', keyed ?? '')).toBeDefined();
+  });
+});

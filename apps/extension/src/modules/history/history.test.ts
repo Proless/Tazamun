@@ -1,0 +1,319 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { browser } from 'wxt/browser';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { api, crypto as tzCrypto, history as coreHistory, type schema } from '@tazamun/core';
+import { getSettings, saveSettings } from '../../account/store.ts';
+import { SyncEngine } from '../../engine/engine.ts';
+import type { DetectContext } from '../../engine/module.ts';
+import { MemoryStore } from '../../engine/store.ts';
+import { FakeServer } from '../../engine/testing.ts';
+import { IMPORTED_TRANSITION } from './changes.ts';
+import { HistoryModule, IMPORT_CHUNK } from './module.ts';
+import { DAY_MS, importProgress, initialState, loadState, resetState } from './state.ts';
+
+const NOW = Date.UTC(2026, 10, 30, 12);
+
+interface FakeVisit {
+  url: string;
+  title: string;
+  time: number;
+  transition: string;
+}
+
+/** The browser's own history, served through `history.search` and `history.getVisits`. */
+let visits: FakeVisit[];
+
+function installFakeHistory(): void {
+  visits = [];
+  // The fake browser leaves these unimplemented; the module only registers listeners on them.
+  fakeBrowser.history.onVisited.addListener = () => undefined;
+  fakeBrowser.permissions.onAdded.addListener = () => undefined;
+  fakeBrowser.history.search = ((query: {
+    startTime?: number;
+    endTime?: number;
+    maxResults?: number;
+  }) => {
+    const start = query.startTime ?? 0;
+    const end = query.endTime ?? Number.POSITIVE_INFINITY;
+    const latest = new Map<string, FakeVisit>();
+    for (const v of visits) {
+      if (v.time < start || v.time >= end) continue;
+      const seen = latest.get(v.url);
+      if (seen === undefined || v.time > seen.time) latest.set(v.url, v);
+    }
+    const items = [...latest.values()]
+      .sort((a, b) => b.time - a.time)
+      .slice(0, query.maxResults ?? 100)
+      .map((v) => ({ id: v.url, url: v.url, title: v.title, lastVisitTime: v.time + 0.25 }));
+    return Promise.resolve(items);
+  }) as never;
+  fakeBrowser.history.getVisits = ((details: { url: string }) =>
+    Promise.resolve(
+      visits
+        .filter((v) => v.url === details.url)
+        .map((v) => ({
+          id: v.url,
+          visitId: '1',
+          visitTime: v.time + 0.5,
+          transition: v.transition,
+        })),
+    )) as never;
+}
+
+function visit(url: string, time: number, transition = 'link', title = `Title of ${url}`): void {
+  visits.push({ url, title, time, transition });
+}
+
+const accountId = tzCrypto.randomId();
+const accountKey = tzCrypto.generateAccountKey();
+
+function setup(server: FakeServer, deviceId: string, now: () => number = () => NOW) {
+  const store = new MemoryStore();
+  const module = new HistoryModule(browser, now);
+  let notified = 0;
+  module.watch(() => {
+    notified++;
+  });
+  const engine = new SyncEngine({
+    store,
+    modules: [module],
+    session: () =>
+      Promise.resolve({
+        serverUrl: 'https://s.example',
+        accountId,
+        deviceId,
+        token: 't',
+        accountKey,
+      }),
+    switches: () => Promise.resolve({ paused: false, modules: {} }),
+    client: (baseUrl, token) => new api.ApiClient({ baseUrl, token, fetch: server.fetch }),
+    onUnauthorized: () => Promise.resolve(),
+    publishStatus: () => Promise.resolve(),
+    clientVersion: '0.1.0',
+    now: () => Date.now(),
+    random: () => 0.5,
+  });
+  return { store, module, engine, notified: () => notified };
+}
+
+async function idFor(url: string): Promise<string> {
+  const keys = await tzCrypto.deriveAccountKeys(accountKey);
+  return (await coreHistory.historyRecordKey(await keys.historyIdKey(), url)).id;
+}
+
+async function record(store: MemoryStore, url: string): Promise<schema.HistoryData | undefined> {
+  const payload = (await store.getMirror('history', await idFor(url)))?.payload as
+    schema.Payload<schema.HistoryData> | undefined;
+  return payload === undefined || payload.deleted ? undefined : payload.data;
+}
+
+beforeEach(() => {
+  fakeBrowser.reset();
+  installFakeHistory();
+});
+
+describe('history import (HIS-3, PERF-3)', () => {
+  it('imports the last 90 days in chunks, one visit per page, and asks for the next chunk', async () => {
+    const server = new FakeServer();
+    const total = IMPORT_CHUNK * 2 + 300;
+    for (let i = 0; i < total; i++)
+      visit(`https://example.org/page/${String(i)}`, NOW - 1000 - i * 60_000);
+    visit('https://old.example/', NOW - 91 * DAY_MS);
+    const a = setup(server, 'dev_A');
+
+    await a.engine.sync('startup');
+    expect(server.collection('history').size).toBe(IMPORT_CHUNK);
+    expect(a.notified()).toBe(1);
+    expect(importProgress(await loadState(browser))?.done).toBe(false);
+
+    for (let run = 0; run < 5 && importProgress(await loadState(browser))?.done !== true; run++) {
+      await a.engine.sync('local-change');
+    }
+    const progress = importProgress(await loadState(browser));
+    expect(progress).toMatchObject({ done: true, percent: 100 });
+    expect(server.collection('history').size).toBe(total);
+    expect(await record(a.store, 'https://old.example/')).toBeUndefined();
+
+    const imported = await record(a.store, 'https://example.org/page/0');
+    expect(imported?.visits).toEqual([
+      { deviceId: 'dev_A', time: NOW - 1000, transition: IMPORTED_TRANSITION },
+    ]);
+    expect(imported?.title).toBe('Title of https://example.org/page/0');
+
+    // Done: no more chunks, nothing pushed again.
+    const seq = server.seq;
+    const notified = a.notified();
+    await a.engine.sync('alarm');
+    expect(server.seq).toBe(seq);
+    expect(a.notified()).toBe(notified);
+  });
+
+  it('uses the number of days from the settings', async () => {
+    await saveSettings(browser, { ...(await getSettings(browser)), historyImportDays: 30 });
+    visit('https://recent.example/', NOW - 29 * DAY_MS);
+    visit('https://older.example/', NOW - 31 * DAY_MS);
+    const a = setup(new FakeServer(), 'dev_A');
+    await a.engine.sync('startup');
+    expect(await record(a.store, 'https://recent.example/')).toBeDefined();
+    expect(await record(a.store, 'https://older.example/')).toBeUndefined();
+  });
+
+  it('starts over for another account or device', async () => {
+    const scope = { accountId: 'other', deviceId: 'dev_A' };
+    await browser.storage.local.set({
+      historyState: {
+        ...initialState(scope, NOW, 90),
+        import: { ...initialState(scope, NOW, 90).import, done: true },
+      },
+    });
+    visit('https://example.org/', NOW - DAY_MS);
+    const a = setup(new FakeServer(), 'dev_A');
+    await a.engine.sync('startup');
+    expect(await record(a.store, 'https://example.org/')).toBeDefined();
+  });
+
+  it("doesn't count a visit twice when history is turned on again", async () => {
+    let now = NOW;
+    const a = setup(new FakeServer(), 'dev_A', () => now);
+    await a.engine.sync('startup');
+    visit('https://example.org/', NOW + 1000, 'typed');
+    now = NOW + 5000;
+    await a.engine.sync('local-change');
+    // Off and on again: a fresh import reads the same visit, now as "imported".
+    await resetState(browser);
+    now = NOW + 10_000;
+    await a.engine.sync('local-change');
+    expect((await record(a.store, 'https://example.org/'))?.visits).toEqual([
+      { deviceId: 'dev_A', time: NOW + 1000, transition: 'typed' },
+    ]);
+  });
+});
+
+describe('history capture (HIS-4)', () => {
+  it('records new visits with their transition, once', async () => {
+    const server = new FakeServer();
+    let now = NOW;
+    const a = setup(server, 'dev_A', () => now);
+    await a.engine.sync('startup');
+    expect(server.seq).toBe(0);
+
+    visit('https://example.org/a', NOW + 1000, 'typed');
+    visit('https://example.org/a', NOW + 2000, 'link');
+    visit('https://example.org/b#section', NOW + 3000, 'link');
+    now = NOW + 10_000;
+    await a.engine.sync('local-change');
+    expect((await record(a.store, 'https://example.org/a'))?.visits).toEqual([
+      { deviceId: 'dev_A', time: NOW + 2000, transition: 'link' },
+      { deviceId: 'dev_A', time: NOW + 1000, transition: 'typed' },
+    ]);
+    // The fragment is not part of the record (HIS-1, ADR-0013).
+    expect((await record(a.store, 'https://example.org/b'))?.url).toBe('https://example.org/b');
+
+    // PERF-5: nothing new, nothing pushed, even though the cursor's last visit is read again.
+    const seq = server.seq;
+    await a.engine.sync('alarm');
+    expect(server.seq).toBe(seq);
+
+    visit('https://example.org/a', NOW + 20_000, 'reload');
+    await a.engine.sync('local-change');
+    expect((await record(a.store, 'https://example.org/a'))?.visits).toHaveLength(3);
+    expect(server.seq).toBe(seq + 1);
+  });
+
+  it('merges the same page from two browsers into one record (HIS-1, HIS-2)', async () => {
+    const server = new FakeServer();
+    let now = NOW;
+    const a = setup(server, 'dev_A', () => now);
+    await a.engine.sync('startup');
+    visit('https://Example.org:443/page#top', NOW + 1000, 'link', 'Old title');
+    now = NOW + 5000;
+    await a.engine.sync('local-change');
+
+    // B is another browser: its own history and its own saved cursors (the fake browser has one
+    // of each, so the test swaps them).
+    const stateA = await loadState(browser);
+    const visitsA = visits;
+    await resetState(browser);
+    visits = [];
+    const b = setup(server, 'dev_B', () => now);
+    await b.engine.sync('startup');
+    visit('https://example.org/page', NOW + 6000, 'typed', 'New title');
+    now = NOW + 10_000;
+    await b.engine.sync('local-change');
+
+    await browser.storage.local.set({ historyState: stateA });
+    visits = visitsA;
+    await a.engine.sync('alarm');
+    for (const store of [a.store, b.store]) {
+      const data = await record(store, 'https://example.org/page');
+      expect(data?.visits).toEqual([
+        { deviceId: 'dev_B', time: NOW + 6000, transition: 'typed' },
+        { deviceId: 'dev_A', time: NOW + 1000, transition: 'link' },
+      ]);
+      expect(data?.title).toBe('New title');
+    }
+    expect(server.collection('history').size).toBe(1);
+  });
+
+  it('never syncs privileged, local or excluded pages (TAB-3, PRIV-3)', async () => {
+    await saveSettings(browser, { ...(await getSettings(browser)), exclusions: ['bank.example'] });
+    visit('https://bank.example/login', NOW - 1000);
+    visit('chrome://settings/', NOW - 1000);
+    visit('file:///home/me/notes.txt', NOW - 1000);
+    visit('https://user:secret@example.org/', NOW - 1000);
+    const server = new FakeServer();
+    const a = setup(server, 'dev_A');
+    await a.engine.sync('startup');
+    expect(server.collection('history').size).toBe(1);
+    // Credentials never leave the device (ADR-0013).
+    expect((await record(a.store, 'https://example.org/'))?.url).toBe('https://example.org/');
+  });
+
+  it('does nothing without the history permission', async () => {
+    // Without the permission the browser has no history API; the module checks for `search`.
+    fakeBrowser.history.search = undefined as never;
+    const server = new FakeServer();
+    const a = setup(server, 'dev_A');
+    await a.engine.sync('startup');
+    expect(server.seq).toBe(0);
+    expect(await loadState(browser)).toBeUndefined();
+  });
+});
+
+describe('history cursors (REL-3)', () => {
+  function context(store: MemoryStore): DetectContext<schema.HistoryData> {
+    return {
+      accountId,
+      deviceId: 'dev_A',
+      mirror: {
+        get: async (id) => {
+          const e = await store.getMirror('history', id);
+          return e?.payload === undefined ? undefined : { id, payload: e.payload as never };
+        },
+        all: () => Promise.resolve([]),
+      },
+      keyedId: idFor,
+    };
+  }
+
+  it('moves its cursors only after the engine committed the changes', async () => {
+    visit('https://example.org/', NOW - 1000);
+    const store = new MemoryStore();
+    const first = new HistoryModule(browser, () => NOW);
+    expect(await first.detectLocalChanges(context(store))).toHaveLength(1);
+    // The worker dies before the commit: nothing saved, the same visit is found again.
+    expect(await loadState(browser)).toBeUndefined();
+    const second = new HistoryModule(browser, () => NOW);
+    expect(await second.detectLocalChanges(context(store))).toHaveLength(1);
+    await second.detectCommitted();
+    expect((await loadState(browser))?.import.done).toBe(true);
+  });
+
+  it('reports import progress by time read', () => {
+    const state = initialState({ accountId, deviceId: 'dev_A' }, NOW, 100);
+    expect(importProgress(state)).toEqual({ done: false, percent: 0, entries: 0 });
+    const half = { ...state, import: { ...state.import, end: NOW - 50 * DAY_MS, entries: 10 } };
+    expect(importProgress(half)).toEqual({ done: false, percent: 50, entries: 10 });
+    expect(importProgress(undefined)).toBeUndefined();
+  });
+});
