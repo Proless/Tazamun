@@ -101,7 +101,7 @@ Read this before changing anything in `apps/extension`. The repository-wide rule
 
 ### Cross-browser differences
 - `browser.*` (promise-based) vs `chrome.*`: use WXT's `browser` everywhere.
-- Different bookmark root IDs; roots are read-only; Chromium has no separators; Edge calls bookmarks "Favorites". See BMK-3.
+- Different bookmark root IDs; roots are read-only; Chromium has no separators; Edge calls bookmarks "Favorites". See BMK-2.
 - Firefox refuses `tabs.create` for privileged URLs (`about:config` and others) and restricts `file:`. Fall back to copying the URL (TAB-8).
 - Firefox's `management.getAll()` returns add-on IDs, not store slugs.
 - Chrome's `history.addUrl` can't set title or time. That's one reason history isn't written back ([ADR-0005](../../docs/adr/0005-history-stored-in-extension.md)).

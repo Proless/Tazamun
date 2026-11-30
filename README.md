@@ -2,15 +2,15 @@
 
 **One extension, one account, and one place for your browser data across Chrome, Edge and Firefox. End-to-end encrypted and self-hostable.**
 
-Tazamun syncs **tabs, history, bookmarks and your extension list** between browsers from different vendors. It replaces a separate tab manager, history tool and bookmark syncer, each with its own account. Your data is encrypted on your devices; the server only ever stores ciphertext, and you can run that server yourself.
+Tazamun shows the **tabs, history, bookmarks and extension list** of all your browsers, from different vendors, in one place: in each browser and in a web dashboard. It changes a browser only when you ask: open a tab here, copy bookmarks into this browser, delete a page from its history. It replaces a separate tab manager, history tool and bookmark tool, each with its own account. Your data is encrypted on your devices; the server only ever stores ciphertext, and you can run that server yourself.
 
-> **Status:** early development. P0 (foundations) is done: the shared core library with the clock, record schemas and encryption is built and tested. P1 (server, sync engine, accounts and tabs) is in progress: the server API is built; the extension is not yet. Nothing is usable yet. See the [roadmap](docs/roadmap.md).
+> **Status:** early development. P0 (foundations) and the P1 features (server, sync engine, accounts, tabs) are built; P1 is in its week of daily use. History (P2) is in progress: it syncs, search is next. See the [roadmap](docs/roadmap.md).
 
 ## How it works
 
 - A browser extension on each device publishes its data as small records and encrypts each record before it leaves the browser.
 - A small server stores the encrypted records and hands out changes. It can't read or merge them.
-- Each device downloads changes, decrypts them and merges them locally. A Hybrid Logical Clock decides which edit is newest.
+- Each device downloads changes, decrypts them and merges them locally into its view of every browser. A Hybrid Logical Clock decides which edit is newest. Nothing is written into the browser unless you start an action there.
 - A web dashboard, served by the same server, decrypts your data in the browser so you can see everything in one place.
 
 Details: [architecture](<docs/srs/2. Overall Description.md#22-architecture>), [sync model](<docs/srs/2. Overall Description.md#23-sync-model>), [security](<docs/srs/5. Other Nonfunctional Requirements.md#52-security-requirements>).

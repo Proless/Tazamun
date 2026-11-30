@@ -48,7 +48,7 @@ Rough estimates assume one developer working evenings. Each phase ends with **ex
 - [x] Payload with capped visits and union merge, with property tests (HIS-2). *(`merge.mergeHistory`; deletions as a `clearedAt` watermark, [ADR-0014](adr/0014-history-merge-and-deletion-watermark.md).)*
 - [x] Chunked first import with progress UI; `onVisited` capture (HIS-3, HIS-4, PERF-3). *(`src/modules/history/`; PERF-3 at 50,000 entries still to be measured in a real browser.)*
 - [x] Filters for exclusions and schemes, and private windows only when the user turns that on (HIS-5, PRIV-1, PRIV-3). *(Private visits from tab events, memory-only queue, `private: true` on the visit.)*
-- [ ] Retention and `expiresAt`; tombstones; propagating native deletions; the "clear all" prompt (HIS-7…10).
+- [ ] Retention and `expiresAt`; tombstones; native deletions as Tazamun deletions; *Delete from my browsers' history* as an explicit choice per deletion (off by default); the "clear all" prompt (HIS-7…10, [ADR-0015](adr/0015-central-view-explicit-changes.md)).
 - [ ] Local IndexedDB index and search; popup search; `tz` address-bar keyword (HIS-11, HIS-12, UI-5).
 - [ ] Read-only history on Firefox for Android: pull, index and search other browsers' history (MOB-5).
 - [ ] Manual Android release checklist written down (MOB-10).
@@ -64,19 +64,19 @@ Rough estimates assume one developer working evenings. Each phase ends with **ex
 
 **Exit:** a fresh user goes from install to seeing a second browser's tabs and history in the dashboard in under 5 minutes, without docs.
 
-## P4: Bookmarks (6–8 weeks): the hardest part
+## P4: Bookmarks, every browser's tree (about 3 weeks)
 
-- [ ] Read [ADR-0006](adr/0006-bookmark-safety.md) again first.
-- [ ] Node record, GUID-to-native-ID map, canonical roots, fractional positions (BMK-1…4). Settle Q5.
-- [ ] Merge: last writer wins per field, edit wins over delete, cycle repair, orphan recovery. **Property-based tests with 2–3 simulated devices must converge with no cycles and no lost nodes** (BMK-5…7, REL-6).
-- [ ] Reconcile by diffing against the mirror; echo suppression; the post-apply diff must be empty (BMK-9, BMK-10).
-- [ ] Snapshots, restore UI, HTML export and import (BMK-12, IMP-2, IMP-3).
-- [ ] Mass-deletion guard (BMK-13). Vendor-sync warning (BMK-14). Skip managed nodes (BMK-15). Separators (BMK-8).
-- [ ] First-sync modes with matching heuristics (BMK-11).
+Since [ADR-0015](adr/0015-central-view-explicit-changes.md), bookmarks are a central view with explicit changes; automatic sync is an opt-in after 1.0.
+
+- [ ] Publish this browser's tree as records it owns, split to fit a push request; canonical roots; diff against the published copy, events only schedule it (BMK-1…3).
+- [ ] Bookmarks page in the extension: every browser's tree, search across all (BMK-4).
+- [ ] Snapshots before every change and daily, restore (undo) in the options page, HTML export and import (BMK-7, IMP-2, IMP-3).
+- [ ] *Copy into this browser* for a bookmark or folder (BMK-5). Separators and managed nodes (BMK-8, BMK-9).
+- [ ] *Make this browser match another*, per root or whole tree: smallest set of changes, preview with counts, confirm (BMK-6).
 - [ ] Dashboard Bookmarks page (DSH-5).
 - [ ] Test on real, large, messy bookmark sets (5,000+ nodes, duplicates, deep nesting, Firefox menu folder, Edge "Favorites").
 
-**Exit:** two weeks of daily use across Firefox and Chromium with zero data loss and zero duplicates. Restoring a snapshot works. **You uninstall floccus or your current bookmark syncer.**
+**Exit:** two weeks of daily use across Firefox and Chromium: every browser's bookmarks visible in the extension and the dashboard, copying and *make match* used for real, zero data loss, and undoing a change by restoring its snapshot works. If copying by hand is enough for you, **uninstall floccus or your current bookmark syncer**; otherwise keep it until the opt-in sync.
 
 ## P5: Extension inventory (about 2 weeks)
 
@@ -104,5 +104,5 @@ Rough estimates assume one developer working evenings. Each phase ends with **ex
 
 ## After 1.0 (backlog, in rough priority order)
 
-Helm chart · push notifications instead of polling · key rotation · reading list / saved-for-later · WebDAV or S3 storage backends (Q6) · Arabic translation (right-to-left) · padding records to hide sizes · signed record history (detect rollbacks) · Safari (only if its extension APIs allow it).
+Automatic bookmark sync between browsers the user picks (opt-in; ADR-0006's rules, [ADR-0015](adr/0015-central-view-explicit-changes.md)) · Helm chart · push notifications instead of polling · key rotation · reading list / saved-for-later · WebDAV or S3 storage backends (Q6) · Arabic translation (right-to-left) · padding records to hide sizes · signed record history (detect rollbacks) · Safari (only if its extension APIs allow it).
 
