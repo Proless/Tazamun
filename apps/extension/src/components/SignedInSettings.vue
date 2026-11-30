@@ -28,6 +28,7 @@ import {
   privateAccessAllowed,
   requestHistoryPermission,
   setHistoryEnabled,
+  setHistoryRetention,
   setIncludePrivate,
   parseExclusionText,
   renameThisDevice,
@@ -53,6 +54,9 @@ const confirmingTabsOff = ref(false);
 const IMPORT_DAY_CHOICES = [30, 90, 180, 365] as const;
 const historyOn = ref(false);
 const historyDays = ref(90);
+/** HIS-7: choices for how long synced history is kept; 0 is forever. */
+const RETENTION_CHOICES = [90, 180, 365, 730, 0] as const;
+const historyRetention = ref(365);
 const historyDenied = ref(false);
 const historyPrivate = ref(false);
 const historyProgress = ref<ImportProgress | undefined>();
@@ -90,6 +94,7 @@ async function loadSettings(): Promise<void> {
   tabsPrivate.value = settings.includePrivate.tabs;
   historyOn.value = settings.modules.history;
   historyDays.value = settings.historyImportDays;
+  historyRetention.value = settings.historyRetentionDays;
   historyPrivate.value = settings.includePrivate.history;
   historyProgress.value = importProgress(await loadState(browser));
   privateAllowed.value = await privateAccessAllowed(browser);
@@ -235,6 +240,10 @@ function onHistoryToggle(): void {
     await setHistoryEnabled(browser, true, historyDays.value);
     historyOn.value = true;
   });
+}
+
+async function changeHistoryRetention(): Promise<void> {
+  await setHistoryRetention(browser, historyRetention.value);
 }
 
 async function changeHistoryPrivate(): Promise<void> {
@@ -453,6 +462,17 @@ async function revoke(device: schema.Device): Promise<void> {
           {{ t('historyImportDaysOption', [String(days)]) }}
         </option>
       </select>
+    </label>
+    <label class="nested">
+      {{ t('historyRetention') }}
+      <select v-model.number="historyRetention" @change="changeHistoryRetention">
+        <option v-for="days in RETENTION_CHOICES" :key="days" :value="days">
+          {{
+            days === 0 ? t('historyRetentionForever') : t('historyImportDaysOption', [String(days)])
+          }}
+        </option>
+      </select>
+      <span class="muted hint block">{{ t('historyRetentionHelp') }}</span>
     </label>
     <p v-if="historyDenied" role="alert" class="warning-box nested">
       {{ t('historyPermissionDenied') }}

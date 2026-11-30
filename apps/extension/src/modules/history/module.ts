@@ -18,7 +18,7 @@
  * reach this module.
  */
 import type { WxtBrowser } from 'wxt/browser';
-import { merge, schema } from '@tazamun/core';
+import { history, merge, schema } from '@tazamun/core';
 import { getSettings } from '../../account/store.ts';
 import type { DetectContext, LocalChange, SyncModule, SyncRecord } from '../../engine/module.ts';
 import { parseExclusions } from '../../lib/exclusions.ts';
@@ -61,9 +61,14 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
     if (api === undefined) return [];
     const settings = await getSettings(this.#browser);
     const scope = { accountId: ctx.accountId, deviceId: ctx.deviceId };
+    const retention = settings.historyRetentionDays;
+    // HIS-7: no point importing what would expire at once.
+    const importDays =
+      retention === 0
+        ? settings.historyImportDays
+        : Math.min(settings.historyImportDays, retention);
     const state =
-      (await loadState(this.#browser, scope)) ??
-      initialState(scope, this.#now(), settings.historyImportDays);
+      (await loadState(this.#browser, scope)) ?? initialState(scope, this.#now(), importDays);
 
     const entries: BrowserVisits[] = [];
     const captureFrom = await this.#capture(api, state.captureFrom, ctx.deviceId, entries);
@@ -88,7 +93,10 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
       await this.#private.clear();
     }
 
-    const changes = await historyChanges(entries, ctx, parseExclusions(settings.exclusions));
+    // HIS-7: visits already past retention are never published.
+    const cutoff = retention === 0 ? -1 : this.#now() - retention * history.DAY_MS;
+    const current = entries.map((e) => ({ ...e, visits: e.visits.filter((v) => v.time > cutoff) }));
+    const changes = await historyChanges(current, ctx, parseExclusions(settings.exclusions));
     this.#pending = { state: { ...state, captureFrom, import: imported }, privateVisits };
     return changes;
   }
@@ -109,6 +117,12 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
     remote: schema.Payload<schema.HistoryData>,
   ): schema.Payload<schema.HistoryData> {
     return merge.mergeHistory(local, remote);
+  }
+
+  /** HIS-7: a record expires `historyRetentionDays` after its latest visit or deletion. */
+  async expiry(): Promise<(payload: schema.LivePayload<schema.HistoryData>) => number | undefined> {
+    const { historyRetentionDays } = await getSettings(this.#browser);
+    return (payload) => history.historyExpiry(payload.data, historyRetentionDays);
   }
 
   /** HIS-6: synced visits are never written into the browser's history. */

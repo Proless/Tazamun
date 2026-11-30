@@ -25,7 +25,13 @@ import type {
   Payload,
   SyncRecord,
 } from './module.ts';
-import { FULL_RECONCILE_AFTER_MS, TOMBSTONE_TTL_MS, backoffDelay, planBatches } from './policy.ts';
+import {
+  EXPIRY_SWEEP_INTERVAL_MS,
+  FULL_RECONCILE_AFTER_MS,
+  TOMBSTONE_TTL_MS,
+  backoffDelay,
+  planBatches,
+} from './policy.ts';
 import type { EngineMeta, EngineStore, MirrorEntry, OutboxEntry } from './store.ts';
 
 /** What the engine needs to sync; absent when signed out or locked. */
@@ -248,6 +254,7 @@ export class SyncEngine {
     if (changes.length === 0) return;
     const name = module.collection.name;
     const key = await ctx.keys.collectionKey(name);
+    const expiry = await this.#expiryFor(module);
     const mirrorPut: MirrorEntry[] = [];
     const outboxPut: OutboxEntry[] = [];
     for (const change of changes) {
@@ -257,7 +264,8 @@ export class SyncEngine {
         change.deleted === true
           ? schema.tombstonePayload(module.collection, stamp)
           : schema.livePayload(module.collection, stamp, change.data);
-      const expiresAt = change.deleted === true ? this.#tombstoneExpiry() : change.expiresAt;
+      // A module may set the expiry itself; otherwise its `expiry` policy (or 90 days for a deletion).
+      const expiresAt = (change.deleted === true ? undefined : change.expiresAt) ?? expiry(payload);
       mirrorPut.push({ collection: name, id: change.id, payload });
       outboxPut.push(await this.#outboxEntry(ctx, key, name, change.id, payload, expiresAt));
     }
@@ -327,6 +335,13 @@ export class SyncEngine {
       else if (full) await this.#pull(ctx, module, 0, 'reconcile');
       else if (top > state.lastSeq) await this.#pull(ctx, module, state.lastSeq, 'incremental');
       await this.#deps.store.commit({ meta: { collections: { [name]: { lastSyncAt: now } } } });
+      if (
+        module.expiry !== undefined &&
+        (state.lastExpirySweepAt === undefined ||
+          now - state.lastExpirySweepAt >= EXPIRY_SWEEP_INTERVAL_MS)
+      ) {
+        await this.#dropExpired(ctx, module, now);
+      }
     }
     // ENG-10: held records stay held until an update; after one, they were all re-read above.
     const stillHeld = ctx.updateRequired || (!versionChanged && meta.updateRequired === true);
@@ -386,11 +401,11 @@ export class SyncEngine {
       (await this.#deps.store.listOutbox()).filter((e) => e.collection === name).map((e) => e.id),
     );
     const outboxPut: OutboxEntry[] = [];
+    const expiry = await this.#expiryFor(module);
     for (const entry of await this.#deps.store.listMirror(name)) {
       if (seen.has(entry.id) || pending.has(entry.id) || entry.payload === undefined) continue;
       const payload = entry.payload as Payload<unknown>;
-      const expiresAt = payload.deleted ? this.#tombstoneExpiry() : undefined;
-      outboxPut.push(await this.#outboxEntry(ctx, key, name, entry.id, payload, expiresAt));
+      outboxPut.push(await this.#outboxEntry(ctx, key, name, entry.id, payload, expiry(payload)));
     }
     if (outboxPut.length > 0) await this.#deps.store.commit({ outboxPut });
   }
@@ -408,6 +423,7 @@ export class SyncEngine {
     meta: NonNullable<Parameters<EngineStore['commit']>[0]['meta']>,
   ): Promise<void> {
     const name = module.collection.name;
+    const expiry = await this.#expiryFor(module);
     const changed: SyncRecord<unknown>[] = [];
     const mirrorPut: MirrorEntry[] = [];
     const outboxPut: OutboxEntry[] = [];
@@ -446,8 +462,7 @@ export class SyncEngine {
       }
       if (!merge.jsonEqual(merged, remote)) {
         // ENG-8: the server's copy is behind the merge result; push the result.
-        const expiresAt = merged.deleted ? this.#tombstoneExpiry() : undefined;
-        outboxPut.push(await this.#outboxEntry(ctx, key, name, record.id, merged, expiresAt));
+        outboxPut.push(await this.#outboxEntry(ctx, key, name, record.id, merged, expiry(merged)));
       }
     }
     if (changed.length > 0) await module.apply(changed);
@@ -511,7 +526,56 @@ export class SyncEngine {
     });
   }
 
+  /**
+   * HIS-7: records past their expiry are gone on the server (it hides them at once). Remove them
+   * from the mirror too, as deletions applied locally, without pushing anything. Records waiting
+   * in the outbox are left for the push.
+   */
+  async #dropExpired(ctx: RunContext, module: AnyModule, now: number): Promise<void> {
+    const name = module.collection.name;
+    const expiry = await module.expiry?.();
+    const pending = new Set(
+      (await this.#deps.store.listOutbox()).filter((e) => e.collection === name).map((e) => e.id),
+    );
+    const expired = (await this.#deps.store.listMirror(name)).filter((e) => {
+      const payload = e.payload as Payload<unknown> | undefined;
+      if (payload === undefined || payload.deleted || pending.has(e.id)) return false;
+      const at = expiry?.(payload);
+      return at !== undefined && at <= now;
+    });
+    const meta = { collections: { [name]: { lastExpirySweepAt: now } } };
+    if (expired.length === 0) {
+      await this.#deps.store.commit({ meta });
+      return;
+    }
+    ctx.clock = hlc.tick(ctx.clock, now);
+    const stamp = hlc.serialize(ctx.clock);
+    await module.apply(
+      expired.map((e) => ({
+        id: e.id,
+        payload: schema.tombstonePayload(module.collection, stamp),
+      })),
+    );
+    await this.#deps.store.commit({
+      mirrorDelete: expired.map((e) => ({ collection: name, id: e.id })),
+      meta: { ...meta, clock: stamp },
+    });
+  }
+
   // ---- Helpers ---------------------------------------------------------------------------------
+
+  /**
+   * The server expiry for a payload of this module, as the push sends it: 90 days for tombstones
+   * (ADR-0003), the module's `expiry` for live records (HIS-7), none otherwise.
+   */
+  async #expiryFor(module: AnyModule): Promise<(payload: Payload<unknown>) => string | undefined> {
+    const live = await module.expiry?.();
+    return (payload) => {
+      if (payload.deleted) return this.#tombstoneExpiry();
+      const at = live?.(payload);
+      return at === undefined ? undefined : isoSeconds(at);
+    };
+  }
 
   #receive(ctx: RunContext, stamp: string): hlc.Hlc {
     try {
@@ -546,7 +610,7 @@ export class SyncEngine {
   }
 
   #tombstoneExpiry(): string {
-    return new Date(this.#deps.now() + TOMBSTONE_TTL_MS).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    return isoSeconds(this.#deps.now() + TOMBSTONE_TTL_MS);
   }
 
   #detectContext(
@@ -619,6 +683,11 @@ export class SyncEngine {
     await this.#deps.publishStatus(status);
     return status;
   }
+}
+
+/** RFC 3339 in UTC without milliseconds, as the wire format wants (`2026-11-24T10:00:00Z`). */
+function isoSeconds(ms: number): string {
+  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
 function loadClock(meta: EngineMeta, deviceId: string): hlc.Hlc {

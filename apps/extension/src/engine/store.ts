@@ -38,6 +38,8 @@ export interface CollectionMeta {
   readonly lastSeq: number;
   /** Last successful pull, ms since epoch. */
   readonly lastSyncAt?: number;
+  /** Last time expired records were removed from the mirror (HIS-7), ms since epoch. */
+  readonly lastExpirySweepAt?: number;
 }
 
 export interface EngineMeta {

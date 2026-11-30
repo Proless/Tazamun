@@ -14,6 +14,9 @@ export const BACKOFF_MIN_MS = 1_000;
 export const BACKOFF_MAX_MS = 15 * 60 * 1_000;
 /** ADR-0003: tombstones live 90 days, so a device away longer must reconcile fully. */
 export const TOMBSTONE_TTL_MS = 90 * 24 * 60 * 60 * 1_000;
+
+/** HIS-7: how often expired records are removed from the mirror. Listing it costs, so not every run. */
+export const EXPIRY_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1_000;
 /** Reconcile fully a little before tombstones can have expired. */
 export const FULL_RECONCILE_AFTER_MS = TOMBSTONE_TTL_MS - 7 * 24 * 60 * 60 * 1_000;
 

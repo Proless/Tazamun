@@ -13,7 +13,7 @@ The Tazamun browser extension for Chrome, Edge and Firefox, built with [WXT](htt
 | Toolbar badge for error, locked and paused only (UI-6) | Done |
 | Clock warnings in popup and options: this clock over 5 minutes off the server's, or another browser's far in the future (ENG-15) | Done |
 | Tabs module in `src/modules/tabs/`: windows and tabs of this device, privileged schemes and exclusions left out, private windows only when turned on (TAB-2, PRIV-1), favicons stripped, 5 s debounce, recently closed tabs (TAB-1…5, TAB-10) | Done |
-| History module in `src/modules/history/`: off until turned on in the options page (asks for the `history` permission); first import of the last 30–365 days (default 90) in chunks of 1,000 with progress; new visits with their transition; one record per normalized URL, merged by visit union; exclusions and privileged schemes left out; private windows only when turned on for history, from tab events, marked private (HIS-5, PRIV-1); never written into the browser's history (HIS-1…6). Search, deletions and retention follow | Done |
+| History module in `src/modules/history/`: off until turned on in the options page (asks for the `history` permission); first import of the last 30–365 days (default 90) in chunks of 1,000 with progress; new visits with their transition; one record per normalized URL, merged by visit union; exclusions and privileged schemes left out; private windows only when turned on for history, from tab events, marked private (HIS-5, PRIV-1); retention (default 1 year, or forever) as server expiry and a daily local sweep (HIS-7); never written into the browser's history (HIS-1…7). Search, deletions and retention follow | Done |
 | Popup's other tabs: *Open now* or *Open when last seen* (not seen for 10 minutes), and a collapsed *Recently closed* list per browser (TAB-6, TAB-10, TAB-11) | Done |
 | Popup: *Tabs on other browsers* by device and window, last seen, open one or all (TAB-6) | Done |
 | Icons (placeholder design) in `public/icons/` | Done |
@@ -89,6 +89,7 @@ The passphrase, the recovery key, the KEKs and the auth keys are never stored; t
 | `detectLocalChanges(ctx)` | Diff the browser against the mirror (`ctx.mirror`) and return what changed; nothing if nothing did |
 | `merge(local, remote)` | Pure, from `@tazamun/core` `merge` |
 | `apply(records)` | Bring the browser in line with records that changed through a pull; idempotent |
+| `expiry()` (optional) | How long the server keeps live records (HIS-7): the engine sends it with every push and sweeps expired records from the mirror daily |
 | `detectCommitted()` (optional) | Called once the changes from `detectLocalChanges` are committed; modules that read the browser from a cursor (history) move it here |
 
 `ctx` also has `keyedId(input)`: a record ID derived with the account's ID key (HIS-1), for modules whose records are keyed by content. The module never sees the key.

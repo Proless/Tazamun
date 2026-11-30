@@ -187,6 +187,15 @@ export async function setHistoryEnabled(
 }
 
 /**
+ * HIS-7: how long synced history is kept, in days after a page's last visit; 0 keeps it forever.
+ * New and changed records get the new expiry, and this browser's own copy follows within a day.
+ */
+export async function setHistoryRetention(browser: WxtBrowser, days: number): Promise<void> {
+  const settings = await getSettings(browser);
+  await saveSettings(browser, { ...settings, historyRetentionDays: days });
+}
+
+/**
  * PRIV-1, TAB-2: include private and incognito windows in a module on this browser. Takes effect
  * only while the browser allows the extension there (`privateAccessAllowed`); the next sync
  * publishes or drops them.

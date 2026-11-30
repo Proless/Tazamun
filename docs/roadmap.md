@@ -48,7 +48,8 @@ Rough estimates assume one developer working evenings. Each phase ends with **ex
 - [x] Payload with capped visits and union merge, with property tests (HIS-2). *(`merge.mergeHistory`; deletions as a `clearedAt` watermark, [ADR-0014](adr/0014-history-merge-and-deletion-watermark.md).)*
 - [x] Chunked first import with progress UI; `onVisited` capture (HIS-3, HIS-4, PERF-3). *(`src/modules/history/`; PERF-3 at 50,000 entries still to be measured in a real browser.)*
 - [x] Filters for exclusions and schemes, and private windows only when the user turns that on (HIS-5, PRIV-1, PRIV-3). *(Private visits from tab events, memory-only queue, `private: true` on the visit.)*
-- [ ] Retention and `expiresAt`; tombstones; native deletions as Tazamun deletions; *Delete from my browsers' history* as an explicit choice per deletion (off by default); the "clear all" prompt (HIS-7…10, [ADR-0015](adr/0015-central-view-explicit-changes.md)).
+- [x] Retention and `expiresAt` (HIS-7). *(`history.historyExpiry`; the engine's generic `expiry` hook and daily sweep.)*
+- [ ] Tombstones; native deletions as Tazamun deletions; *Delete from my browsers' history* as an explicit choice per deletion (off by default); the "clear all" prompt (HIS-8…10, [ADR-0015](adr/0015-central-view-explicit-changes.md)).
 - [ ] Local IndexedDB index and search; popup search; `tz` address-bar keyword (HIS-11, HIS-12, UI-5).
 - [ ] Read-only history on Firefox for Android: pull, index and search other browsers' history (MOB-5).
 - [ ] Manual Android release checklist written down (MOB-10).
