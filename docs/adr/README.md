@@ -9,7 +9,7 @@ Each ADR records one decision that is hard to reverse: the context, the decision
 | [0003](0003-sync-protocol-records-hlc.md) | Sync protocol: encrypted records, server sequence numbers, merging on the client | Accepted |
 | [0004](0004-typescript-monorepo-stack.md) | TypeScript monorepo; supersedes the .NET/MySQL stack | Accepted |
 | [0005](0005-history-stored-in-extension.md) | Synced history lives in Tazamun, not in native browser history | Accepted |
-| [0006](0006-bookmark-safety.md) | Bookmark safety: diff against a mirror, snapshots, mass-deletion guard | Accepted |
+| [0006](0006-bookmark-safety.md) | Bookmark safety: diff against a mirror, snapshots, mass-deletion guard | Deferred by 0015 to the opt-in bookmark sync after 1.0 |
 | [0007](0007-container-distribution.md) | One container image, built and published only by CI | Accepted |
 | [0008](0008-crypto-implementation.md) | Crypto implementation: Web Crypto plus hash-wasm, and the details SEC-1…3 leave open | Accepted |
 | [0009](0009-device-names-and-key-storage.md) | Device names in plaintext; the account key is remembered by default (Q2, Q3) | Accepted; send-tab mentions superseded by 0011 |
@@ -18,6 +18,7 @@ Each ADR records one decision that is hard to reverse: the context, the decision
 | [0012](0012-firefox-for-android-in-1-0.md) | Firefox for Android is a 1.0 target, as a partial device | Accepted |
 | [0013](0013-history-url-normalization.md) | History URL normalization, format v1 | Accepted |
 | [0014](0014-history-merge-and-deletion-watermark.md) | History merge: visit union with a deletion watermark | Accepted |
+| [0015](0015-central-view-explicit-changes.md) | A central view of every browser; changes to a browser are explicit | Accepted |
 
 Template for new ADRs:
 

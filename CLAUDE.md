@@ -6,7 +6,7 @@ Guidance for Claude working in this repository: what the project is, where it st
 
 **One extension, one account, and one place for your browser data across Chrome, Edge and Firefox. End-to-end encrypted and self-hostable.**
 
-The goal is consolidation: replace a separate bookmark syncer, tab manager and history tool (each with its own account) with one product. Data types for 1.0: **tabs, history, bookmarks, extension inventory**. Passwords, cookies and browser settings are permanently out of scope (see [SRS 1.2](<docs/srs/1. Introduction.md#12-product-vision>)).
+The goal is consolidation: replace a separate bookmark syncer, tab manager and history tool (each with its own account) with one product. Tazamun is first a **central view**: every browser publishes its data and all of it is seen in one place; a browser's own data changes only when the user asks, in that browser. Automatic bookmark sync is an opt-in after 1.0 ([ADR-0015](docs/adr/0015-central-view-explicit-changes.md)). Data types for 1.0: **tabs, history, bookmarks, extension inventory**. Passwords, cookies and browser settings are permanently out of scope (see [SRS 1.2](<docs/srs/1. Introduction.md#12-product-vision>)).
 
 ## Current status
 
@@ -38,8 +38,9 @@ If the code and the SRS disagree, fix one of them in the same pull request. Don'
 3. **Merge functions are pure** and live in `packages/core`. They're tested in Node, never only in a browser.
 4. **Never trust browser events as the source of truth.** Events trigger a diff against the mirror.
 5. **Never log plaintext,** URLs, titles, keys, tokens, passphrases or history record IDs. Not on the client, not on the server.
-6. **Never destroy user data without a recoverable copy** (snapshots, tombstones, deletion guard).
+6. **Never destroy user data without a recoverable copy** (snapshots, tombstones, a preview and confirmation before deleting).
 7. Every hard-to-reverse decision gets an ADR. Reference requirement IDs in commits and PRs (e.g. `feat(tabs): include private windows on request (TAB-2)`).
+8. **A browser's own data changes only through an action the user started in that browser** (open a tab, copy bookmarks in, delete a page from its history), or, after 1.0, an automatic sync the user turned on. Pulling records never writes to the browser ([ADR-0015](docs/adr/0015-central-view-explicit-changes.md)).
 
 ## Repository layout ([ADR-0004](docs/adr/0004-typescript-monorepo-stack.md))
 
@@ -82,6 +83,7 @@ From [SRS 6.5](<docs/srs/6. Other Requirements.md#65-known-limitations-and-open-
 - Losing both the passphrase and the recovery key, with no signed-in device, means lost data. No server-side recovery is possible by design ([ADR-0010](docs/adr/0010-usernames-and-recovery-key.md)).
 - A malicious server can withhold or roll back records, and can serve a backdoored dashboard.
 - Account-key rotation is manual (export, new account, import).
+- Bookmarks aren't kept in sync automatically in 1.0: users copy them or make one browser match another ([ADR-0015](docs/adr/0015-central-view-explicit-changes.md)).
 - No sync for data without extension APIs: Firefox bookmark tags and keywords, passwords, settings. Tab groups aren't synced at all, by choice (TAB-1).
 - Record sizes and timing aren't padded, so traffic analysis can reveal activity patterns.
 - On mobile, only Firefox for Android, as a partial device: no history recording and no bookmarks there (no extension APIs), and background sync only while Android lets Firefox run ([ADR-0012](docs/adr/0012-firefox-for-android-in-1-0.md)). Chrome and Edge on Android can't run the extension.
@@ -106,8 +108,8 @@ Pitfalls for one app or package live in that folder's `CLAUDE.md`. The sections 
 - MV3 lifecycle, cross-browser differences and store publishing pitfalls are in [apps/extension/CLAUDE.md](apps/extension/CLAUDE.md).
 
 ### Sync and merge
-- **Echo loops:** applying a remote change fires a local event, which looks like a new change, which gets pushed… Always suppress echoes and verify the post-apply diff is empty.
-- **Events are not truth:** events are lost while the extension is asleep or the browser is closed, and vendor sync can change bookmarks behind your back. Diff against the mirror.
+- **Echo loops** (the opt-in bookmark sync after 1.0, and any future module that writes to the browser on its own): applying a remote change fires a local event, which looks like a new change, which gets pushed… Suppress echoes and verify the post-apply diff is empty. Explicit user actions don't need this: their result is a real local change and is published as one.
+- **Events are not truth:** events are lost while the extension is asleep or the browser is closed, and vendor sync can change bookmarks behind your back. Diff against the mirror or the published copy.
 - Save the last `seq` only **after** applying the batch, or a crash will skip records forever.
 - HLC pitfalls (clock skew, `HlcDriftError`, the stored format) are in [packages/core/CLAUDE.md](packages/core/CLAUDE.md#hlc).
 - Tombstones expire after 90 days, so a device offline longer than that must do a full reconcile, not an incremental pull.
@@ -121,10 +123,11 @@ Pitfalls for one app or package live in that folder's `CLAUDE.md`. The sections 
 - Users visit sensitive sites. Exclusions, and leaving private windows out unless the user turned them on (off by default, ADR-0011), are Must requirements, not polish.
 
 ### Bookmarks
-- The first sync on a browser that already has bookmarks is where duplicates come from. Match before uploading (BMK-11) and snapshot first.
-- Vendor bookmark sync (Chrome Sync or Firefox Sync) running alongside Tazamun can re-create deleted nodes or duplicate moved ones. Warn the user (BMK-14) and expect bug reports caused by it.
-- Bulk operations (import, "sort by name", deleting a big folder) fire bursts of events in no guaranteed order. Debounce and reconcile.
-- Enterprise-managed bookmarks are read-only; skip them.
+- In 1.0 each browser publishes its own tree and Tazamun changes a browser's bookmarks only through explicit actions (BMK-5, BMK-6, BMK-10). Don't add anything that writes bookmarks when records are pulled; that's the opt-in sync after 1.0, under [ADR-0006](docs/adr/0006-bookmark-safety.md).
+- *Make this browser match another* is where data gets lost: compute the smallest set of changes (matching by root path, URL and title), show the counts, change nothing before the user confirms, and snapshot first (BMK-6, BMK-7).
+- A browser's vendor sync (Chrome Sync, Firefox Sync) carries Tazamun's changes to its other profiles like any edit. Copying the same folder into two profiles that vendor sync links duplicates it; say so where the copy is offered.
+- Bulk operations (import, "sort by name", deleting a big folder) fire bursts of events in no guaranteed order. Debounce and diff the whole tree.
+- Enterprise-managed bookmarks are read-only; show them, never change them.
 
 ### Crypto and security
 - Pitfalls for the crypto code itself (nonces, AAD, primitives, test vectors) are in [packages/core/CLAUDE.md](packages/core/CLAUDE.md#crypto).
