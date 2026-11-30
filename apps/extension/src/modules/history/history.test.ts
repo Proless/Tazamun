@@ -8,9 +8,25 @@ import type { DetectContext } from '../../engine/module.ts';
 import { MemoryStore } from '../../engine/store.ts';
 import { FakeServer } from '../../engine/testing.ts';
 import { IMPORTED_TRANSITION } from './changes.ts';
+import {
+  CLEARED_ALL_KEY,
+  DELETIONS_KEY,
+  NATIVE_DELETED_KEY,
+  REMOVED_URLS_KEY,
+  answerClearedAll,
+  readClearedAll,
+  requestPageDeletion,
+} from './deletions.ts';
 import { HistoryModule, IMPORT_CHUNK } from './module.ts';
 import { readQueue } from './private.ts';
-import { DAY_MS, importProgress, initialState, loadState, resetState } from './state.ts';
+import {
+  DAY_MS,
+  HISTORY_STATE_KEY,
+  importProgress,
+  initialState,
+  loadState,
+  resetState,
+} from './state.ts';
 
 const NOW = Date.UTC(2026, 10, 30, 12);
 
@@ -23,11 +39,25 @@ interface FakeVisit {
 
 /** The browser's own history, served through `history.search` and `history.getVisits`. */
 let visits: FakeVisit[];
+/** URLs the module removed from the browser's history (`history.deleteUrl`). */
+let deletedUrls: string[];
+type RemovedListener = (removed: { allHistory: boolean; urls?: string[] }) => void;
+let removedListeners: RemovedListener[];
 
 function installFakeHistory(): void {
   visits = [];
+  deletedUrls = [];
+  removedListeners = [];
   // The fake browser leaves these unimplemented; the module only registers listeners on them.
   fakeBrowser.history.onVisited.addListener = () => undefined;
+  fakeBrowser.history.onVisitRemoved.addListener = (listener: RemovedListener) => {
+    removedListeners.push(listener);
+  };
+  fakeBrowser.history.deleteUrl = (details: { url: string }) => {
+    deletedUrls.push(details.url);
+    visits = visits.filter((v) => v.url !== details.url);
+    return Promise.resolve();
+  };
   fakeBrowser.permissions.onAdded.addListener = () => undefined;
   fakeBrowser.history.search = ((query: {
     startTime?: number;
@@ -457,5 +487,301 @@ describe('history retention (HIS-7)', () => {
     await a.engine.sync('startup');
     const id = await idFor('https://example.org/');
     expect(server.collection('history').get(id)?.expiresAt).toBeUndefined();
+  });
+});
+
+/**
+ * The fake browser has one history and one `storage.local`. To act as another browser, save the
+ * current one's history and the module's keys and load the other's.
+ */
+const LOCAL_KEYS = [HISTORY_STATE_KEY, NATIVE_DELETED_KEY, DELETIONS_KEY, CLEARED_ALL_KEY];
+function browsers() {
+  const saved = new Map<string, { visits: FakeVisit[]; local: Record<string, unknown> }>();
+  let current = 'dev_A';
+  return async (name: string): Promise<void> => {
+    if (name === current) return;
+    saved.set(current, { visits, local: await browser.storage.local.get(LOCAL_KEYS) });
+    await browser.storage.local.remove(LOCAL_KEYS);
+    const next = saved.get(name) ?? { visits: [], local: {} };
+    visits = next.visits;
+    await browser.storage.local.set(next.local);
+    current = name;
+  };
+}
+
+/** Tell the module the browser removed pages from its history, and wait until it queued them. */
+async function browserRemoved(removed: { allHistory: boolean; urls?: string[] }): Promise<void> {
+  for (const url of removed.urls ?? []) visits = visits.filter((v) => v.url !== url);
+  for (const listener of removedListeners) listener(removed);
+  await vi.waitFor(async () => {
+    const key = removed.allHistory ? CLEARED_ALL_KEY : REMOVED_URLS_KEY;
+    const area = removed.allHistory ? browser.storage.local : browser.storage.session;
+    expect((await area.get(key))[key]).toBeDefined();
+  });
+}
+
+/** The module reacts to removal events only while history is on in this browser's settings. */
+async function historyOn(): Promise<void> {
+  const settings = await getSettings(browser);
+  await saveSettings(browser, { ...settings, modules: { ...settings.modules, history: true } });
+}
+
+describe('deleting a page in Tazamun (HIS-8, HIS-9)', () => {
+  beforeEach(historyOn);
+
+  it("deletes it everywhere in synced history and leaves the browser's own history alone", async () => {
+    const server = new FakeServer();
+    let now = NOW;
+    const a = setup(server, 'dev_A', () => now);
+    await a.engine.sync('startup');
+    visit('https://example.org/', NOW + 1000);
+    now = NOW + 5000;
+    await a.engine.sync('local-change');
+    const id = await idFor('https://example.org/');
+    const notified = a.notified();
+
+    await requestPageDeletion(browser, id, { fromBrowsers: false, now: NOW + 6000 });
+    // Writing the queue asks for a run (`storage.onChanged`).
+    await vi.waitFor(() => {
+      expect(a.notified()).toBeGreaterThan(notified);
+    });
+    await a.engine.sync('local-change');
+    const data = await record(a.store, 'https://example.org/');
+    expect(data?.visits).toEqual([]);
+    expect(data?.clearedAt).toBe(NOW + 6000);
+    expect(data?.nativeClearedAt).toBeUndefined();
+    expect(deletedUrls).toEqual([]);
+    expect((await browser.storage.local.get(DELETIONS_KEY))[DELETIONS_KEY]).toBeUndefined();
+
+    // PERF-5: nothing more to push.
+    const seq = server.seq;
+    await a.engine.sync('alarm');
+    expect(server.seq).toBe(seq);
+
+    // A later visit brings the page back, without the deleted visit.
+    visit('https://example.org/', NOW + 7000);
+    now = NOW + 8000;
+    await a.engine.sync('local-change');
+    expect((await record(a.store, 'https://example.org/'))?.visits).toEqual([
+      { deviceId: 'dev_A', time: NOW + 7000, transition: 'link' },
+    ]);
+  });
+
+  it("with Delete from my browsers' history, removes it from every browser once", async () => {
+    const server = new FakeServer();
+    const use = browsers();
+    let now = NOW;
+    const a = setup(server, 'dev_A', () => now);
+    await a.engine.sync('startup');
+    visit('https://example.org/page#top', NOW + 1000);
+    now = NOW + 2000;
+    await a.engine.sync('local-change');
+
+    await use('dev_B');
+    const b = setup(server, 'dev_B', () => now);
+    await b.engine.sync('startup');
+    visit('https://example.org/page', NOW + 3000);
+    visit('https://example.org/other', NOW + 3000);
+    now = NOW + 4000;
+    await b.engine.sync('local-change');
+
+    await use('dev_A');
+    await a.engine.sync('alarm');
+    const id = await idFor('https://example.org/page');
+    await requestPageDeletion(browser, id, { fromBrowsers: true, now: NOW + 5000 });
+    now = NOW + 6000;
+    await a.engine.sync('local-change');
+    // A removed every entry of the page from its own history, the fragment variant included.
+    expect(deletedUrls).toEqual(['https://example.org/page#top']);
+    expect((await record(a.store, 'https://example.org/page'))?.nativeClearedAt).toBe(NOW + 5000);
+    // Its own removal event isn't a new deletion (an echo).
+    await browserRemoved({ allHistory: false, urls: ['https://example.org/page#top'] });
+    const seq = server.seq;
+    await a.engine.sync('local-change');
+    expect(server.seq).toBe(seq);
+
+    // B receives it and removes the page, and only that page, from its history.
+    await use('dev_B');
+    deletedUrls = [];
+    await b.engine.sync('alarm');
+    expect(deletedUrls).toEqual(['https://example.org/page']);
+    expect(visits.map((v) => v.url)).toEqual(['https://example.org/other']);
+    await browserRemoved({ allHistory: false, urls: ['https://example.org/page'] });
+    await b.engine.sync('local-change');
+    expect(server.seq).toBe(seq);
+
+    // B visits the page again; a later pull of the record doesn't remove it again.
+    visit('https://example.org/page', NOW + 7000);
+    now = NOW + 8000;
+    await b.engine.sync('local-change');
+    await use('dev_A');
+    await a.engine.sync('alarm');
+    await use('dev_B');
+    deletedUrls = [];
+    await b.engine.sync('alarm');
+    expect(deletedUrls).toEqual([]);
+    expect((await record(b.store, 'https://example.org/page'))?.visits).toEqual([
+      { deviceId: 'dev_B', time: NOW + 7000, transition: 'link' },
+    ]);
+  });
+
+  it('keeps visits made in a browser after the deletion (rule 6)', async () => {
+    const server = new FakeServer();
+    const use = browsers();
+    let now = NOW;
+    const a = setup(server, 'dev_A', () => now);
+    await a.engine.sync('startup');
+    visit('https://example.org/', NOW + 1000);
+    now = NOW + 2000;
+    await a.engine.sync('local-change');
+    await requestPageDeletion(browser, await idFor('https://example.org/'), {
+      fromBrowsers: true,
+      now: NOW + 3000,
+    });
+    await a.engine.sync('local-change');
+
+    // B visited the page after the deletion, before it synced: that visit stays.
+    await use('dev_B');
+    visit('https://example.org/', NOW + 4000);
+    deletedUrls = [];
+    const b = setup(server, 'dev_B', () => now);
+    await b.engine.sync('startup');
+    expect(deletedUrls).toEqual([]);
+  });
+
+  it('ignores a deletion of a page it no longer has', async () => {
+    const server = new FakeServer();
+    const a = setup(server, 'dev_A');
+    await a.engine.sync('startup');
+    await requestPageDeletion(browser, 'unknown-id', { fromBrowsers: true });
+    await a.engine.sync('local-change');
+    expect(server.seq).toBe(0);
+    expect((await browser.storage.local.get(DELETIONS_KEY))[DELETIONS_KEY]).toBeUndefined();
+  });
+});
+
+describe("deleting in the browser's own history (HIS-10)", () => {
+  beforeEach(historyOn);
+
+  /** A page visited in A and in B, synced to both. */
+  async function sharedPage() {
+    const server = new FakeServer();
+    const use = browsers();
+    let now = NOW;
+    const clock = () => now;
+    const a = setup(server, 'dev_A', clock);
+    await a.engine.sync('startup');
+    visit('https://example.org/', NOW + 1000);
+    visit('https://example.org/other', NOW + 1000);
+    now = NOW + 2000;
+    await a.engine.sync('local-change');
+    await use('dev_B');
+    const b = setup(server, 'dev_B', clock);
+    await b.engine.sync('startup');
+    visit('https://example.org/', NOW + 3000);
+    now = NOW + 4000;
+    await b.engine.sync('local-change');
+    await use('dev_A');
+    await a.engine.sync('alarm');
+    return {
+      server,
+      a,
+      b,
+      use,
+      setNow: (t: number) => {
+        now = t;
+      },
+    };
+  }
+
+  it("removes this browser's visits to a page it removed, and keeps the others'", async () => {
+    const { server, a, setNow } = await sharedPage();
+    setNow(NOW + 5000);
+    await browserRemoved({ allHistory: false, urls: ['https://example.org/'] });
+    await a.engine.sync('local-change');
+    const data = await record(a.store, 'https://example.org/');
+    expect(data?.visits).toEqual([{ deviceId: 'dev_B', time: NOW + 3000, transition: 'link' }]);
+    expect(data?.clearedBy).toEqual({ dev_A: NOW + 5000 });
+    // Never touches any browser's own history.
+    expect(deletedUrls).toEqual([]);
+    expect((await browser.storage.session.get(REMOVED_URLS_KEY))[REMOVED_URLS_KEY]).toBeUndefined();
+    const seq = server.seq;
+    await a.engine.sync('alarm');
+    expect(server.seq).toBe(seq);
+  });
+
+  it('ignores a page still in the browser, or one not visited here lately (expiry)', async () => {
+    const { server, a, setNow } = await sharedPage();
+    const seq = server.seq;
+    // Reported removed, but the browser still has visits: nothing to do (rule 4).
+    for (const listener of removedListeners) {
+      listener({ allHistory: false, urls: ['https://example.org/other'] });
+    }
+    await vi.waitFor(async () => {
+      expect((await browser.storage.session.get(REMOVED_URLS_KEY))[REMOVED_URLS_KEY]).toBeDefined();
+    });
+    await a.engine.sync('local-change');
+    expect(server.seq).toBe(seq);
+
+    // Last visited here 31 days ago: likely the browser expiring old history.
+    setNow(NOW + 31 * DAY_MS + 5000);
+    await browserRemoved({ allHistory: false, urls: ['https://example.org/'] });
+    await a.engine.sync('local-change');
+    expect(server.seq).toBe(seq);
+  });
+
+  it('asks instead of wiping synced history when all history is cleared', async () => {
+    const { server, a, setNow } = await sharedPage();
+    setNow(NOW + 5000);
+    const seq = server.seq;
+    await browserRemoved({ allHistory: true, urls: [] });
+    await a.engine.sync('local-change');
+    expect(server.seq).toBe(seq);
+    expect(await readClearedAll(browser)).toBe(NOW + 5000);
+
+    await answerClearedAll(browser, 'keep');
+    expect(await readClearedAll(browser)).toBeUndefined();
+    await a.engine.sync('local-change');
+    expect(server.seq).toBe(seq);
+  });
+
+  it("clears this browser's visits when the user chooses so", async () => {
+    const { a, setNow } = await sharedPage();
+    setNow(NOW + 5000);
+    await browserRemoved({ allHistory: true, urls: [] });
+    await answerClearedAll(browser, 'device');
+    expect(await readClearedAll(browser)).toBeUndefined();
+    await a.engine.sync('local-change');
+    expect((await record(a.store, 'https://example.org/'))?.visits).toEqual([
+      { deviceId: 'dev_B', time: NOW + 3000, transition: 'link' },
+    ]);
+    expect((await record(a.store, 'https://example.org/other'))?.visits).toEqual([]);
+  });
+
+  it('clears all synced history up to then when the user chooses everything', async () => {
+    const { a, b, use, setNow } = await sharedPage();
+    setNow(NOW + 5000);
+    await browserRemoved({ allHistory: true, urls: [] });
+    await answerClearedAll(browser, 'all');
+    await a.engine.sync('local-change');
+    expect((await record(a.store, 'https://example.org/'))?.visits).toEqual([]);
+    await use('dev_B');
+    await b.engine.sync('alarm');
+    expect((await record(b.store, 'https://example.org/'))?.visits).toEqual([]);
+    expect((await record(b.store, 'https://example.org/'))?.clearedAt).toBe(NOW + 5000);
+    // Other browsers' own history is never touched (HIS-10).
+    expect(deletedUrls).toEqual([]);
+    expect(visits).toHaveLength(1);
+  });
+
+  it("doesn't react while history is turned off", async () => {
+    await saveSettings(browser, {
+      ...(await getSettings(browser)),
+      modules: { tabs: true, history: false },
+    });
+    setup(new FakeServer(), 'dev_A');
+    for (const listener of removedListeners) listener({ allHistory: true, urls: [] });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await readClearedAll(browser)).toBeUndefined();
   });
 });

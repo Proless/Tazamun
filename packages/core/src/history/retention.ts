@@ -1,6 +1,6 @@
 /**
  * History retention (HIS-7). A record expires `retentionDays` after its latest visit, or after its
- * deletion time (`clearedAt`, ADR-0014) when that is later: by then any visit the deletion
+ * deletion time (`clearedAt` or a device's `clearedBy`, ADR-0014, ADR-0016) when that is later: by then any visit the deletion
  * removed has expired too, so the record can't come back.
  */
 import type { HistoryData } from '../schema/index.ts';
@@ -20,6 +20,7 @@ export function historyExpiry(data: HistoryData, retentionDays: number): number 
   }
   if (retentionDays === 0) return undefined;
   let latest = data.clearedAt ?? 0;
+  for (const at of Object.values(data.clearedBy ?? {})) latest = Math.max(latest, at);
   for (const visit of data.visits) latest = Math.max(latest, visit.time);
   return latest + retentionDays * DAY_MS;
 }

@@ -19,6 +19,7 @@ Each ADR records one decision that is hard to reverse: the context, the decision
 | [0013](0013-history-url-normalization.md) | History URL normalization, format v1 | Accepted |
 | [0014](0014-history-merge-and-deletion-watermark.md) | History merge: visit union with a deletion watermark | Accepted |
 | [0015](0015-central-view-explicit-changes.md) | A central view of every browser; changes to a browser are explicit | Accepted |
+| [0016](0016-history-per-device-deletions.md) | History: per-device visit cap and per-device deletions | Accepted |
 
 Template for new ADRs:
 

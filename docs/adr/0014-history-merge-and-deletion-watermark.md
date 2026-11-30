@@ -1,6 +1,6 @@
 # 0014. History merge: visit union with a deletion watermark
 
-- Status: Accepted
+- Status: Accepted; the cap and per-device deletions amended by [0016](0016-history-per-device-deletions.md)
 - Date: 2026-11-30
 
 ## Context

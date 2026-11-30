@@ -2,7 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { decodePayload, livePayload } from '../payload.ts';
 import { extensions } from './extensions.ts';
-import { MAX_VISITS, history } from './history.ts';
+import { MAX_VISIT_ENTRIES, history } from './history.ts';
 import { MAX_FAVICON_URL_LENGTH, tabs } from './tabs.ts';
 
 const HLC = '001795000000000:00000000:dev-a';
@@ -85,8 +85,12 @@ describe('tabs', () => {
 describe('history', () => {
   const visit = { deviceId: 'dev-a', time: T, transition: 'link' };
 
-  it('accepts up to 50 visits (HIS-2)', () => {
-    const visits = Array.from({ length: MAX_VISITS }, (_, i) => ({ ...visit, time: T + i }));
+  it('accepts up to MAX_VISIT_ENTRIES visits (HIS-2)', () => {
+    const visits = Array.from({ length: MAX_VISIT_ENTRIES }, (_, i) => ({
+      ...visit,
+      deviceId: `dev-${String(i % 100)}`,
+      time: T + i,
+    }));
     expect(decode(history, { url: 'https://example.org/', title: 'Example', visits }).status).toBe(
       'ok',
     );
@@ -119,6 +123,11 @@ describe('history', () => {
     const data = { url: 'https://example.org/', title: '', visits: [], clearedAt: T };
     expect(decode(history, data).status).toBe('ok');
     expect(decode(history, { ...data, clearedAt: -1 }).status).toBe('invalid');
+    expect(decode(history, { ...data, clearedBy: { 'dev-a': T }, nativeClearedAt: T }).status).toBe(
+      'ok',
+    );
+    expect(decode(history, { ...data, clearedBy: { 'dev a': T } }).status).toBe('invalid');
+    expect(decode(history, { ...data, clearedBy: { 'dev-a': -1 } }).status).toBe('invalid');
   });
 
   it('keeps fields it does not know, on the record and on visits', () => {

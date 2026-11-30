@@ -4,13 +4,13 @@ import { serialize } from '../hlc/index.ts';
 import {
   COLLECTIONS,
   type HistoryData,
-  MAX_VISITS,
+  MAX_VISITS_PER_DEVICE,
   type Payload,
   type Visit,
   decodePayload,
 } from '../schema/index.ts';
 import { canonicalJson } from './canonical.ts';
-import { mergeHistory } from './history.ts';
+import { clearHistoryDevice, clearHistoryPage, isDeletedPage, mergeHistory } from './history.ts';
 
 type HistoryPayload = Payload<HistoryData>;
 
@@ -32,10 +32,11 @@ const visitAt = (time: number, deviceId = 'dev_A', transition = 'link'): Visit =
 
 /**
  * Small domains, so equal visits, equal stamps and deletions between visits actually occur.
- * `wide` makes unions larger than MAX_VISITS likely, to exercise the cap.
+ * `wide` makes unions larger than MAX_VISITS_PER_DEVICE likely, to exercise the cap.
  */
 function payloadArb(wide: boolean): fc.Arbitrary<HistoryPayload> {
   const maxTime = wide ? 200 : 12;
+  const time = fc.integer({ min: 0, max: maxTime });
   const visit: fc.Arbitrary<Visit> = fc
     .record({
       deviceId: fc.constantFrom('dev_A', 'dev_B', 'dev_C'),
@@ -54,12 +55,22 @@ function payloadArb(wide: boolean): fc.Arbitrary<HistoryPayload> {
   const livePayload = fc
     .record({
       hlc,
-      visits: fc.array(visit, { maxLength: wide ? MAX_VISITS : 6 }),
+      visits: fc.array(visit, { maxLength: wide ? MAX_VISITS_PER_DEVICE : 6 }),
       title: fc.constantFrom('a', 'b'),
-      clearedAt: fc.option(fc.integer({ min: 0, max: maxTime }), { nil: undefined }),
+      clearedAt: fc.option(time, { nil: undefined }),
+      clearedBy: fc.option(
+        fc.dictionary(fc.constantFrom('dev_A', 'dev_B', 'dev_C'), time, { maxKeys: 2 }),
+        { nil: undefined },
+      ),
+      nativeClearedAt: fc.option(time, { nil: undefined }),
     })
-    .map(({ hlc: h, visits, title, clearedAt }) =>
-      live(h, visits, clearedAt === undefined ? { title } : { title, clearedAt }),
+    .map(({ hlc: h, visits, title, clearedAt, clearedBy, nativeClearedAt }) =>
+      live(h, visits, {
+        title,
+        ...(clearedAt === undefined ? {} : { clearedAt }),
+        ...(clearedBy === undefined || Object.keys(clearedBy).length === 0 ? {} : { clearedBy }),
+        ...(nativeClearedAt === undefined ? {} : { nativeClearedAt }),
+      }),
     );
   return fc.oneof(
     { weight: 4, arbitrary: livePayload },
@@ -68,6 +79,13 @@ function payloadArb(wide: boolean): fc.Arbitrary<HistoryPayload> {
 }
 
 const json = (p: HistoryPayload | undefined) => canonicalJson(p);
+
+/** Whether the deletion times in `data` remove `v`. */
+function cleared(v: Visit, data: HistoryData): boolean {
+  if (data.clearedAt !== undefined && v.time <= data.clearedAt) return true;
+  const own = data.clearedBy?.[v.deviceId];
+  return own !== undefined && v.time <= own;
+}
 const fold = (edits: readonly HistoryPayload[]) =>
   edits.reduce<HistoryPayload | undefined>((acc, e) => mergeHistory(acc, e), undefined);
 
@@ -128,13 +146,15 @@ describe.each([
         const merged = mergeHistory(a, b);
         expect(decodePayload(COLLECTIONS.history, merged).status).toBe('ok');
         if (merged.deleted) return;
-        const { visits, clearedAt } = merged.data;
-        expect(visits.length).toBeLessThanOrEqual(MAX_VISITS);
+        const { visits } = merged.data;
+        for (const device of ['dev_A', 'dev_B', 'dev_C']) {
+          expect(visits.filter((v) => v.deviceId === device).length).toBeLessThanOrEqual(
+            MAX_VISITS_PER_DEVICE,
+          );
+        }
         const times = visits.map((v) => v.time);
         expect(times).toEqual([...times].sort((x, y) => y - x));
-        if (clearedAt !== undefined) {
-          expect(visits.every((v) => v.time > clearedAt)).toBe(true);
-        }
+        expect(visits.every((v) => !cleared(v, merged.data))).toBe(true);
       }),
     );
   });
@@ -144,14 +164,16 @@ describe.each([
       fc.property(fc.array(arb, { minLength: 1, maxLength: 4 }), (edits) => {
         const merged = foldAll(edits);
         if (merged.deleted) return;
-        const clearedAt = merged.data.clearedAt ?? -1;
-        const expected = new Set(
-          edits
-            .flatMap((e) => (e.deleted ? [] : e.data.visits))
-            .filter((v) => v.time > clearedAt)
-            .map((v) => `${String(v.time)}|${v.deviceId}|${v.transition}`),
-        );
-        expect(merged.data.visits.length).toBe(Math.min(expected.size, MAX_VISITS));
+        const survivors = new Map<string, Set<string>>();
+        for (const v of edits.flatMap((e) => (e.deleted ? [] : e.data.visits))) {
+          if (cleared(v, merged.data)) continue;
+          const set = survivors.get(v.deviceId) ?? new Set();
+          set.add(`${String(v.time)}|${v.transition}`);
+          survivors.set(v.deviceId, set);
+        }
+        let expected = 0;
+        for (const set of survivors.values()) expected += Math.min(set.size, MAX_VISITS_PER_DEVICE);
+        expect(merged.data.visits.length).toBe(expected);
       }),
     );
   });
@@ -172,20 +194,58 @@ describe('mergeHistory examples', () => {
     expect(merged.hlc).toBe(a.hlc);
   });
 
-  it('keeps only the 50 newest visits', () => {
+  it('keeps only the 50 newest visits of each device (ADR-0016)', () => {
     const a = live(
       stamp(1),
-      Array.from({ length: MAX_VISITS }, (_, i) => visitAt(i * 2)),
+      Array.from({ length: MAX_VISITS_PER_DEVICE }, (_, i) => visitAt(i * 2)),
+    );
+    const moreA = live(
+      stamp(1, 'dev_A', 1),
+      Array.from({ length: 10 }, (_, i) => visitAt(200 + i)),
     );
     const b = live(
       stamp(2, 'dev_B'),
-      Array.from({ length: MAX_VISITS }, (_, i) => visitAt(i * 2 + 1, 'dev_B')),
+      Array.from({ length: MAX_VISITS_PER_DEVICE }, (_, i) => visitAt(i * 2 + 1, 'dev_B')),
     );
-    const merged = mergeHistory(a, b);
+    const merged = foldAll([a, moreA, b]);
     if (merged.deleted) throw new Error('expected a live record');
-    expect(merged.data.visits).toHaveLength(MAX_VISITS);
-    expect(merged.data.visits.at(0)?.time).toBe(99);
-    expect(merged.data.visits.at(-1)?.time).toBe(50);
+    const ofA = merged.data.visits.filter((v) => v.deviceId === 'dev_A');
+    const ofB = merged.data.visits.filter((v) => v.deviceId === 'dev_B');
+    expect(ofA).toHaveLength(MAX_VISITS_PER_DEVICE);
+    expect(ofA.at(0)?.time).toBe(209);
+    expect(ofA.at(-1)?.time).toBe(20);
+    expect(ofB).toHaveLength(MAX_VISITS_PER_DEVICE);
+  });
+
+  it("removes one device's visits and keeps the others', whatever the order (HIS-10)", () => {
+    // dev_A's newest visits fill its cap; dev_B has one old visit. Clearing dev_A must leave
+    // dev_B's visit on every device, which a total cap would have cut off on some.
+    const a = live(
+      stamp(5),
+      Array.from({ length: MAX_VISITS_PER_DEVICE }, (_, i) => visitAt(100 + i)),
+    );
+    const b = live(stamp(1, 'dev_B'), [visitAt(1, 'dev_B')]);
+    const clear = live(stamp(300), [], { clearedBy: { dev_A: 200 } });
+    for (const order of [
+      [a, b, clear],
+      [clear, a, b],
+      [b, clear, a],
+    ]) {
+      const merged = foldAll(order);
+      if (merged.deleted) throw new Error('expected a live record');
+      expect(merged.data.visits).toEqual([visitAt(1, 'dev_B')]);
+      expect(merged.data.clearedBy).toEqual({ dev_A: 200 });
+    }
+  });
+
+  it('keeps the later deletion times per device and for the browsers (HIS-9)', () => {
+    const x = live(stamp(1), [], { clearedBy: { dev_B: 5, dev_A: 9 }, nativeClearedAt: 3 });
+    const y = live(stamp(2), [], { clearedBy: { dev_A: 7, dev_C: 1 }, nativeClearedAt: 8 });
+    const merged = mergeHistory(x, y);
+    if (merged.deleted) throw new Error('expected a live record');
+    expect(merged.data.clearedBy).toEqual({ dev_A: 9, dev_B: 5, dev_C: 1 });
+    expect(Object.keys(merged.data.clearedBy ?? {})).toEqual(['dev_A', 'dev_B', 'dev_C']);
+    expect(merged.data.nativeClearedAt).toBe(8);
   });
 
   it('takes the title from the payload with the later HLC', () => {
@@ -251,5 +311,55 @@ describe('mergeHistory examples', () => {
     const merged = mergeHistory(undefined, unsorted);
     if (merged.deleted) throw new Error('expected a live record');
     expect(merged.data.visits.map((v) => v.time)).toEqual([3, 2, 1]);
+  });
+});
+
+describe('deleting history', () => {
+  const data = (visits: Visit[], extra: Partial<HistoryData> = {}): HistoryData => ({
+    url: URL,
+    title: 'Example',
+    visits,
+    ...extra,
+  });
+
+  it('clearHistoryPage drops visits up to the deletion and records it (HIS-8)', () => {
+    const page = clearHistoryPage(data([visitAt(12), visitAt(8, 'dev_B'), visitAt(3)]), 10);
+    expect(page.visits).toEqual([visitAt(12)]);
+    expect(page.clearedAt).toBe(10);
+    expect(page.nativeClearedAt).toBeUndefined();
+  });
+
+  it('clearHistoryPage keeps a later deletion time and marks browsers when asked (HIS-9)', () => {
+    const page = clearHistoryPage(data([], { clearedAt: 20, nativeClearedAt: 2 }), 10, {
+      fromBrowsers: true,
+    });
+    expect(page.clearedAt).toBe(20);
+    expect(page.nativeClearedAt).toBe(10);
+  });
+
+  it("clearHistoryDevice drops only that device's visits (HIS-10)", () => {
+    const page = clearHistoryDevice(
+      data([visitAt(12), visitAt(8, 'dev_B'), visitAt(3)], { clearedBy: { dev_C: 1 } }),
+      'dev_A',
+      10,
+    );
+    expect(page.visits).toEqual([visitAt(12), visitAt(8, 'dev_B')]);
+    expect(page.clearedBy).toEqual({ dev_A: 10, dev_C: 1 });
+  });
+
+  it('agrees with the merge: a deletion merged in gives the same result', () => {
+    const before = data([visitAt(12), visitAt(8, 'dev_B'), visitAt(3)]);
+    const record = live(stamp(1), before.visits);
+    for (const after of [clearHistoryPage(before, 10), clearHistoryDevice(before, 'dev_A', 10)]) {
+      const merged = mergeHistory(record, live(stamp(2), after.visits, after));
+      if (merged.deleted) throw new Error('expected a live record');
+      expect(merged.data.visits).toEqual(after.visits);
+    }
+  });
+
+  it('isDeletedPage is true for a tombstone or a record without visits (ADR-0014)', () => {
+    expect(isDeletedPage(tombstone(stamp(1)))).toBe(true);
+    expect(isDeletedPage(live(stamp(1), []))).toBe(true);
+    expect(isDeletedPage(live(stamp(1), [visitAt(1)]))).toBe(false);
   });
 });

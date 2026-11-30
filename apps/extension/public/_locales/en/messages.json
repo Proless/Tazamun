@@ -890,5 +890,41 @@
   "statusClockRemote": {
     "message": "Another browser’s clock is far in the future. Its changes were applied, but check the date and time on your other computers.",
     "description": "Popup and options: a record carried a time more than 24 hours ahead (ENG-15)."
+  },
+  "historyClearedQuestion": {
+    "message": "This browser’s history was cleared on $TIME$. Tazamun still has the pages synced before then. What should happen to them?",
+    "description": "HIS-10: asked after the user cleared all of this browser's history.",
+    "placeholders": {
+      "time": {
+        "content": "$1",
+        "example": "30 Nov 2026, 14:05"
+      }
+    }
+  },
+  "historyClearedDevice": {
+    "message": "Remove this browser’s visits",
+    "description": "HIS-10: removes only this browser's visits from synced history."
+  },
+  "historyClearedAll": {
+    "message": "Remove all synced history…",
+    "description": "HIS-10: asks to confirm removing all synced history up to the time of clearing."
+  },
+  "historyClearedKeep": {
+    "message": "Keep synced history",
+    "description": "HIS-10: closes the question and changes nothing."
+  },
+  "historyClearedAllConfirm": {
+    "message": "This removes every page visited before $TIME$ from synced history, for all your browsers. Their own history isn’t changed.",
+    "description": "HIS-10: confirmation before removing all synced history.",
+    "placeholders": {
+      "time": {
+        "content": "$1",
+        "example": "30 Nov 2026, 14:05"
+      }
+    }
+  },
+  "historyClearedAllYes": {
+    "message": "Remove all synced history",
+    "description": "HIS-10: confirms removing all synced history up to the time of clearing."
   }
 }

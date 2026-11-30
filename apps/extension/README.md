@@ -13,7 +13,7 @@ The Tazamun browser extension for Chrome, Edge and Firefox, built with [WXT](htt
 | Toolbar badge for error, locked and paused only (UI-6) | Done |
 | Clock warnings in popup and options: this clock over 5 minutes off the server's, or another browser's far in the future (ENG-15) | Done |
 | Tabs module in `src/modules/tabs/`: windows and tabs of this device, privileged schemes and exclusions left out, private windows only when turned on (TAB-2, PRIV-1), favicons stripped, 5 s debounce, recently closed tabs (TAB-1…5, TAB-10) | Done |
-| History module in `src/modules/history/`: off until turned on in the options page (asks for the `history` permission); first import of the last 30–365 days (default 90) in chunks of 1,000 with progress; new visits with their transition; one record per normalized URL, merged by visit union; exclusions and privileged schemes left out; private windows only when turned on for history, from tab events, marked private (HIS-5, PRIV-1); retention (default 1 year, or forever) as server expiry and a daily local sweep (HIS-7); never written into the browser's history (HIS-1…7). Search, deletions and retention follow | Done |
+| History module in `src/modules/history/`: off until turned on in the options page (asks for the `history` permission); first import of the last 30–365 days (default 90) in chunks of 1,000 with progress; new visits with their transition; one record per normalized URL, merged by visit union; exclusions and privileged schemes left out; private windows only when turned on for history, from tab events, marked private (HIS-5, PRIV-1); retention (default 1 year, or forever) as server expiry and a daily local sweep (HIS-7); never written into the browser's history (HIS-1…7). Deletions (HIS-8…10): pages deleted in Tazamun, optionally from every browser's history too; a page removed in the browser's history loses this browser's visits; after the browser's history is cleared, popup and options ask what to do. Search follows | Done |
 | Popup's other tabs: *Open now* or *Open when last seen* (not seen for 10 minutes), and a collapsed *Recently closed* list per browser (TAB-6, TAB-10, TAB-11) | Done |
 | Popup: *Tabs on other browsers* by device and window, last seen, open one or all (TAB-6) | Done |
 | Icons (placeholder design) in `public/icons/` | Done |
@@ -149,7 +149,7 @@ src/
   engine/                sync engine: module interface, engine, IndexedDB and memory stores,
                          timing and batching policy, status; testing.ts: fake server and module
   modules/               index.ts registers the data-type modules; tabs/ (snapshot, module, view,
-                         open); history/ (module, changes, import and capture state)
+                         open); history/ (module, changes, import and capture state, deletions)
   account/               storage (store.ts), sign-in flows with the browser (session.ts),
                          device identity, recovery key document
   onboarding/            form validation and error messages for the onboarding page

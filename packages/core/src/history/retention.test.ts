@@ -18,6 +18,9 @@ describe('historyExpiry (HIS-7)', () => {
   it('keeps a deleted page until visits from before the deletion have expired too', () => {
     expect(historyExpiry(data([1_000], 5_000), 30)).toBe(5_000 + 30 * DAY_MS);
     expect(historyExpiry(data([], 5_000), 30)).toBe(5_000 + 30 * DAY_MS);
+    expect(historyExpiry({ ...data([1_000]), clearedBy: { dev_B: 7_000 } }, 30)).toBe(
+      7_000 + 30 * DAY_MS,
+    );
   });
 
   it('keeps everything forever with 0 days', () => {

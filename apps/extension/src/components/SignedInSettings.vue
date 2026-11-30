@@ -5,6 +5,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { browser } from 'wxt/browser';
 import type { schema } from '@tazamun/core';
+import HistoryCleared from './HistoryCleared.vue';
 import RecoveryKey from './RecoveryKey.vue';
 import { loadDevices } from '../account/devices.ts';
 import { getSettings, setRememberKey, type StoredAccount } from '../account/store.ts';
@@ -474,6 +475,7 @@ async function revoke(device: schema.Device): Promise<void> {
       </select>
       <span class="muted hint block">{{ t('historyRetentionHelp') }}</span>
     </label>
+    <HistoryCleared />
     <p v-if="historyDenied" role="alert" class="warning-box nested">
       {{ t('historyPermissionDenied') }}
     </p>
