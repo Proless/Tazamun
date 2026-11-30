@@ -7,6 +7,7 @@ The shared library of Tazamun: everything that the extension, the dashboard and 
 | `hlc` | Done | Hybrid Logical Clock: orders edits across devices (ENG-7, [ADR-0003](../../docs/adr/0003-sync-protocol-records-hlc.md)) |
 | `schema` | Done for `tabs`, `history`, `extensions` | Wire format of the HTTP API (records, plus account, session, key, device and info bodies and the error codes), and decrypted payload schemas per collection (zod) ([SRS 4.4](<../../docs/srs/4. External Interface Requirements.md#44-communications-interfaces>)). `bookmarks` follows in P4. |
 | `crypto` | Done | Argon2id key derivation, account-key wrapping, the recovery key (format, HKDF derivation, its own wrap; [ADR-0010](../../docs/adr/0010-usernames-and-recovery-key.md)), HKDF collection keys, AES-GCM payload encryption with AAD, keyed history IDs ([SRS 5.2](<../../docs/srs/5. Other Nonfunctional Requirements.md#52-security-requirements>), [ADR-0008](../../docs/adr/0008-crypto-implementation.md)) |
+| `history` | Record IDs done | URL normalization format v1 and history record IDs (HIS-1, [ADR-0013](../../docs/adr/0013-history-url-normalization.md)). The visit merge (HIS-2) follows. |
 | `api` | Done | Typed client for the HTTP API: every response validated with the `schema` bodies, typed `ApiError` (stable code, `retryAfter`) and `NetworkError`; client version check against `minClientVersion` |
 | `account` | Done | Create, connect, recover and unlock flows, and making a new recovery key (ACC-1…3, ACC-5, ACC-7, ACC-8, SEC-5), username rules (ACC-13), server URL rules, passphrase length and strength estimate (ACC-4) |
 | `merge` | `lastWriterWins` done | Pure merge functions (rule 3, REL-6): whole-record last writer wins by HLC for records owned by one device (tabs, extensions), property-tested for commutativity, associativity and idempotence; `canonicalJson` and `jsonEqual` for change detection. History's union merge (P2) and bookmarks (P4) follow. |
@@ -40,7 +41,7 @@ const winner = hlc.compare(a, b) >= 0 ? a : b;
 Crypto, from account creation to one record. Import the namespace under another name: a local `crypto` would hide the global Web Crypto `crypto` in that file.
 
 ```ts
-import { crypto as tzCrypto } from '@tazamun/core';
+import { crypto as tzCrypto, history } from '@tazamun/core';
 
 // Account creation (ACC-1…3). Sign-in repeats deriveMasterKeys with the salt and params from
 // prelogin. account.createAccount does all of this, plus the recovery key (ACC-5).
@@ -58,8 +59,9 @@ const address = { accountId, collection: 'tabs', recordId: deviceId };
 const payload = await tzCrypto.encryptPayload(key, address, schemaPayload);
 const decrypted = await tzCrypto.decryptPayload(key, address, payload); // DecryptError if moved or tampered
 
-// History record IDs (HIS-1).
-const id = await tzCrypto.keyedId(await keys.historyIdKey(), normalizedUrl);
+// History record IDs (HIS-1): normalizes the URL, then derives its keyed ID. Store `url` in the
+// payload. Throws history.HistoryUrlError for schemes history doesn't accept.
+const { id, url } = await history.historyRecordKey(await keys.historyIdKey(), tab.url);
 ```
 
 `deriveMasterKeys` takes about 0.5–1 s on purpose. Call it at sign-in and unlock only.

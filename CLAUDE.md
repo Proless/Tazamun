@@ -114,7 +114,7 @@ Pitfalls for one app or package live in that folder's `CLAUDE.md`. The sections 
 - Don't put the merge in the server "for performance". See rule 1.
 
 ### History
-- **URL normalization decides whether history merges correctly.** Decide and test: lowercase scheme and host, drop the default port, keep the path's case, drop `#fragment`, and keep the query (don't strip tracking parameters in v1, as that's lossy). Once records exist, changing these rules changes every ID, so treat them as a versioned format.
+- **URL normalization decides whether history merges correctly.** It's format v1 in `packages/core` ([ADR-0013](docs/adr/0013-history-url-normalization.md)); its pitfalls are in [packages/core/CLAUDE.md](packages/core/CLAUDE.md#history-urls). Always go through `history.historyRecordKey`, and store the normalized URL in the payload.
 - `history.search` with an empty `text` and `startTime: 0` caps results through `maxResults`. Page through by time windows for the import.
 - Never call `getVisits` for every URL during import; it's far too slow.
 - `onVisitRemoved` with `allHistory: true` means the user cleared everything. **Don't** forward that as 50,000 deletions (HIS-10).
