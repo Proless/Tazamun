@@ -45,6 +45,11 @@ Read this before changing anything in `packages/core`. The repository-wide rules
 - Pass the URL as the browser reports it. Scheme and exclusion filtering (TAB-3, HIS-5) happen in the extension before this; the scheme check here is a second line of defence.
 - `HistoryUrlError` never carries the URL (rule 5).
 
+### History merge
+- `mergeHistory` must stay a semilattice join ([ADR-0014](../../docs/adr/0014-history-merge-and-deletion-watermark.md)). Two traps the property tests caught: taking the tombstone's HLC as the record's HLC (it then wins the title in later merges), and breaking HLC ties by canonical JSON that includes visits or `clearedAt` (they change with every merge). Keep both out of the title decision.
+- A deletion merged into a live record stays live with `clearedAt` and maybe no visits. Don't "simplify" that into a tombstone: the title and the deletion time would be lost and merges would depend on order. Callers must treat a record with no visits as deleted.
+- Visits are sorted newest first, then by device ID and transition with plain string comparison (not `localeCompare`), so every runtime sorts the same.
+
 ### API client and account flows
 - **Validate every response** with the `schema` body, also on success. A hostile or broken server must not hand the extension malformed data; the client throws `NetworkError` (`kind: 'invalid-response'`) with field paths only, never values.
 - Errors carry the HTTP status, the stable `code` and the server's message. Never put request or response bodies, tokens or keys into an error (rule 5).

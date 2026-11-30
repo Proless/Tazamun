@@ -27,7 +27,13 @@ export const historyData = z.looseObject({
   url: browserUrl,
   /** The most recent title. */
   title: z.string(),
+  /** The newest visits, newest first (`merge.mergeHistory` keeps them sorted and capped). */
   visits: z.array(visit).max(MAX_VISITS),
+  /**
+   * HIS-8: the record was deleted at this time. Visits at or before it are dropped by the merge,
+   * later ones bring the record back. A live record with no visits is a deleted page.
+   */
+  clearedAt: epochMs.optional(),
 });
 export type HistoryData = z.infer<typeof historyData>;
 
