@@ -227,8 +227,58 @@
     "message": "See and open other browsers' tabs. Private windows are included only if you turn that on.",
     "description": "Module description: tabs."
   },
+  "moduleHistory": {
+    "message": "History",
+    "description": "Module name: history."
+  },
+  "moduleHistoryHelp": {
+    "message": "Sync the pages you visit with your other browsers. Turning it on asks for access to this browser's history. Searching synced history comes in a later version.",
+    "description": "Module description: history."
+  },
+  "historyImportDays": {
+    "message": "Import history from the last",
+    "description": "Label of the choice how far back the first history import reads; followed by a number of days."
+  },
+  "historyImportDaysOption": {
+    "message": "$DAYS$ days",
+    "description": "One choice of how far back the first history import reads.",
+    "placeholders": {
+      "days": {
+        "content": "$1",
+        "example": "90"
+      }
+    }
+  },
+  "historyPermissionDenied": {
+    "message": "History stays off: access to this browser's history wasn't granted.",
+    "description": "Shown when the user declines the history permission."
+  },
+  "historyImporting": {
+    "message": "Importing history: $PERCENT$% ($COUNT$ entries so far).",
+    "description": "Progress of the first history import.",
+    "placeholders": {
+      "percent": {
+        "content": "$1",
+        "example": "40"
+      },
+      "count": {
+        "content": "$2",
+        "example": "1200"
+      }
+    }
+  },
+  "historyImported": {
+    "message": "History imported ($COUNT$ entries). New visits sync as you browse.",
+    "description": "Shown when the first history import is finished.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "5200"
+      }
+    }
+  },
   "modulesLater": {
-    "message": "History, bookmarks and the extension list follow in later versions.",
+    "message": "Bookmarks and the extension list follow in later versions.",
     "description": "Note about modules not available yet."
   },
   "passphraseHeading": {

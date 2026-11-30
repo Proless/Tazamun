@@ -8,11 +8,12 @@ The Tazamun browser extension for Chrome, Edge and Firefox, built with [WXT](htt
 | Background: opens onboarding on first install (UI-2) | Done |
 | Onboarding: create an account (server, username, passphrase), sign in with the username, or recover with the recovery key; device name, remember-key choice, modules; the recovery key shown once (UI-2, ACC-1…8, ACC-13, [ADR-0010](../../docs/adr/0010-usernames-and-recovery-key.md)) | Done |
 | Signed-out, revoked and locked states; unlock, sign out, sign in again, remove from this browser (ACC-11, SEC-5) | Done |
-| Options page (UI-3, P1 part): username (set or change, ACC-13), new recovery key (ACC-5), rename this device, remember the key, sync status and pause, modules on or off with the PRIV-2 question, sites that never sync, devices with *Remove* (ACC-8), sign out | Done |
+| Options page (UI-3, P1 part): username (set or change, ACC-13), new recovery key (ACC-5), rename this device, remember the key, sync status and pause, modules on or off with the PRIV-2 question, history with its import period and progress, sites that never sync, devices with *Remove* (ACC-8), sign out | Done |
 | Sync engine in `src/engine/`: module interface, outbox and mirror in IndexedDB, debounced push, alarm and popup pull, backoff, status, pause, per-module switches (ENG-1…14) | Done |
 | Toolbar badge for error, locked and paused only (UI-6) | Done |
 | Clock warnings in popup and options: this clock over 5 minutes off the server's, or another browser's far in the future (ENG-15) | Done |
 | Tabs module in `src/modules/tabs/`: windows and tabs of this device, privileged schemes and exclusions left out, private windows only when turned on (TAB-2, PRIV-1), favicons stripped, 5 s debounce, recently closed tabs (TAB-1…5, TAB-10) | Done |
+| History module in `src/modules/history/`: off until turned on in the options page (asks for the `history` permission); first import of the last 30–365 days (default 90) in chunks of 1,000 with progress; new visits with their transition; one record per normalized URL, merged by visit union; exclusions and privileged schemes left out; never written into the browser's history (HIS-1…4, HIS-6). Search, deletions and retention follow | Done |
 | Popup's other tabs: *Open now* or *Open when last seen* (not seen for 10 minutes), and a collapsed *Recently closed* list per browser (TAB-6, TAB-10, TAB-11) | Done |
 | Popup: *Tabs on other browsers* by device and window, last seen, open one or all (TAB-6) | Done |
 | Icons (placeholder design) in `public/icons/` | Done |
@@ -88,6 +89,9 @@ The passphrase, the recovery key, the KEKs and the auth keys are never stored; t
 | `detectLocalChanges(ctx)` | Diff the browser against the mirror (`ctx.mirror`) and return what changed; nothing if nothing did |
 | `merge(local, remote)` | Pure, from `@tazamun/core` `merge` |
 | `apply(records)` | Bring the browser in line with records that changed through a pull; idempotent |
+| `detectCommitted()` (optional) | Called once the changes from `detectLocalChanges` are committed; modules that read the browser from a cursor (history) move it here |
+
+`ctx` also has `keyedId(input)`: a record ID derived with the account's ID key (HIS-1), for modules whose records are keyed by content. The module never sees the key.
 
 One run (`engine.ts`): detect, encrypt and queue local changes; push the outbox in batches; `GET /v1/info`; pull only collections whose high-water mark moved; decrypt, validate, merge, apply, then save `lastSeq`; push merge results that differ from the server. Every step is one atomic IndexedDB commit (`idb-store.ts`), so a killed service worker resumes without losing or doubling anything.
 
@@ -144,7 +148,7 @@ src/
   engine/                sync engine: module interface, engine, IndexedDB and memory stores,
                          timing and batching policy, status; testing.ts: fake server and module
   modules/               index.ts registers the data-type modules; tabs/ (snapshot, module, view,
-                         open)
+                         open); history/ (module, changes, import and capture state)
   account/               storage (store.ts), sign-in flows with the browser (session.ts),
                          device identity, recovery key document
   onboarding/            form validation and error messages for the onboarding page

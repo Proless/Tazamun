@@ -17,7 +17,14 @@
  * URLs, keys or record IDs (ENG-14): only states, counts and error codes.
  */
 import { api, crypto as tzCrypto, hlc, merge, schema } from '@tazamun/core';
-import type { AnyModule, LocalChange, MirrorView, Payload, SyncRecord } from './module.ts';
+import type {
+  AnyModule,
+  DetectContext,
+  LocalChange,
+  MirrorView,
+  Payload,
+  SyncRecord,
+} from './module.ts';
 import { FULL_RECONCILE_AFTER_MS, TOMBSTONE_TTL_MS, backoffDelay, planBatches } from './policy.ts';
 import type { EngineMeta, EngineStore, MirrorEntry, OutboxEntry } from './store.ts';
 
@@ -210,11 +217,9 @@ export class SyncEngine {
   async #detect(ctx: RunContext): Promise<void> {
     for (const module of ctx.modules) {
       const name = module.collection.name;
-      const changes = await module.detectLocalChanges({
-        mirror: this.#mirrorView(name),
-        deviceId: ctx.session.deviceId,
-      });
+      const changes = await module.detectLocalChanges(this.#detectContext(ctx, name));
       await this.#queueChanges(ctx, module, changes);
+      await module.detectCommitted?.();
     }
   }
 
@@ -228,9 +233,7 @@ export class SyncEngine {
     };
     for (const name of [...this.#retiring]) {
       const module = this.#deps.modules.find((m) => m.collection.name === name);
-      const changes =
-        (await module?.retire?.({ mirror: this.#mirrorView(name), deviceId: session.deviceId })) ??
-        [];
+      const changes = (await module?.retire?.(this.#detectContext(ctx, name))) ?? [];
       if (module !== undefined) await this.#queueChanges(ctx, module, changes);
       this.#retiring.delete(name);
     }
@@ -544,6 +547,18 @@ export class SyncEngine {
 
   #tombstoneExpiry(): string {
     return new Date(this.#deps.now() + TOMBSTONE_TTL_MS).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  }
+
+  #detectContext(
+    ctx: Pick<RunContext, 'session' | 'keys'>,
+    collection: string,
+  ): DetectContext<unknown> {
+    return {
+      mirror: this.#mirrorView(collection),
+      accountId: ctx.session.accountId,
+      deviceId: ctx.session.deviceId,
+      keyedId: async (input) => tzCrypto.keyedId(await ctx.keys.historyIdKey(), input),
+    };
   }
 
   #mirrorView(collection: string): MirrorView<unknown> {

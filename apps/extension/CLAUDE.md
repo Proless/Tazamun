@@ -48,6 +48,8 @@ Read this before changing anything in `apps/extension`. The repository-wide rule
 - The background listens to `storage.onChanged` for `account`, `accountKey` and `settings`. The engine writes only `engineStatus`, so it never triggers itself; keep it that way.
 - **After a server restore (ENG-16)** the engine pulls everything with mode `restored`: records the server lacks are **pushed back** (`#pushMissing`), not deleted as in `reconcile` mode (`#dropMissing`, for expired tombstones). Mixing the two up would delete data newer than the backup on every device. The generation is stored only after all modules finished, so a crash repeats the recovery. Held records (ENG-10) aren't pushed back by this client. Records with an expiry (history, P2) will need their `expiresAt` when pushed back; tombstones get the usual 90 days.
 - **Clock warnings (ENG-15):** `#pullAll` compares the `time` from `/v1/info` with the middle of the request, so latency doesn't count, and sets `clockSkewMinutes` in the status (positive: this clock is ahead). `clockWarning` is the other case: a record stamped more than 24 h ahead. Popup and options show both through `clockNotice`; the badge doesn't. Set `FakeServer.time` to test it.
+- **Modules that read the browser from a cursor move it in `detectCommitted`**, never in `detectLocalChanges`. The engine calls it after the changes are in the outbox and mirror; a worker killed in between finds the same changes again (the merge makes that harmless) instead of losing them.
+- `ctx.keyedId` derives record IDs with the account's ID key (HIS-1). The module never gets the key itself.
 - Engine tests use `FakeServer` and `FakeTabsModule` from `src/engine/testing.ts`. Module tests should use them too: they speak the real wire format through `@tazamun/core`'s schemas.
 
 ### Tabs module
@@ -60,6 +62,16 @@ Read this before changing anything in `apps/extension`. The repository-wide rule
 - Other devices' tabs are never written to the browser (`apply` is empty); the popup reads them from the mirror with `readMirror`. Never open them automatically (SRS 3.3).
 - The popup must not load favicon URLs from tab records: that is a request to a third-party site (PRIV-4).
 - WXT's fake browser doesn't populate `windows.getAll` with tabs. Tests replace `fakeBrowser.windows.getAll` with their own windows.
+
+### History module
+- **Two cursors in `storage.local` `historyState`** (times and counts only, never URLs): `captureFrom` for new visits (HIS-4) and the import window (HIS-3). Both move only in `detectCommitted`. The state is scoped to account and device ID; another one starts a fresh import.
+- **The import never calls `getVisits`** (HIS-3): each page gets one visit at its last visit time with transition `imported`. Capture calls `getVisits` per page, which is fine for the few pages visited between two runs. `onVisited` only schedules a run (rule 4); the capture reads everything since `captureFrom`, so visits while the worker slept aren't lost.
+- The import works newest first, 1,000 entries per run, and asks for the next run through `notify` (2 s debounce) so the browser stays responsive (PERF-3). Entries sharing the cut-off millisecond are read again and merged away.
+- Turning history on (`setHistoryEnabled`) resets the state, so it imports again. An imported visit is dropped when this device already has a visit at that time, so nothing counts twice. Turning it off keeps what was synced: history records are shared, so there's no PRIV-2 deletion for history (yet).
+- **The `history` API exists only after the optional permission is granted.** `requestHistoryPermission` must run before the first `await` in the click handler. `watch` adds the `onVisited` listener on `permissions.onAdded` too, without waiting for a restart. On Firefox for Android there's no `history` API: the module does nothing (MOB-5's read-only mode is a later item).
+- Browsers don't record private-window visits in their history, so `includePrivate` has no history switch.
+- `history.search` reports times as fractions of a millisecond; the module floors them (`epochMs` is an integer).
+- WXT's fake browser leaves `history.*` and `permissions.onAdded` unimplemented. `history.test.ts` serves an in-memory history through `search` and `getVisits` and stubs the listeners.
 
 ### Options page
 - Turning a module off asks first (PRIV-2): *Turn off and delete* sends a `retire` message; the engine asks the module's `retire()` for the deletions and publishes them even though the module is now skipped. The question is inline, not `window.confirm`, because it has three answers.

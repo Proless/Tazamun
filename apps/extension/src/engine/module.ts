@@ -32,8 +32,16 @@ export interface MirrorView<Data> {
 
 export interface DetectContext<Data> {
   readonly mirror: MirrorView<Data>;
+  /** The signed-in account, so a module can tell its own saved state from another account's. */
+  readonly accountId: string;
   /** This device's ID, which owned-by-one-device modules (tabs) use as their record ID. */
   readonly deviceId: string;
+  /**
+   * A record ID derived from `input` with the account's ID key (HIS-1): the same input gives the
+   * same ID on every device of the account, and the server can't tell what the input was. For
+   * modules whose records are keyed by content (history: the normalized URL).
+   */
+  keyedId(input: string): Promise<string>;
 }
 
 export interface SyncModule<Data> {
@@ -46,6 +54,14 @@ export interface SyncModule<Data> {
    * unchanged record must not be re-stamped, or every sync would push.
    */
   detectLocalChanges(ctx: DetectContext<Data>): Promise<LocalChange<Data>[]>;
+
+  /**
+   * Optional: called after the changes from the last `detectLocalChanges` are committed to the
+   * outbox and mirror (also when there were none). A module that reads the browser from a cursor
+   * (history: import window, capture time) moves the cursor here, never in `detectLocalChanges`:
+   * if the worker dies in between, the same changes are found again instead of being lost.
+   */
+  detectCommitted?(): Promise<void>;
 
   /**
    * Pure merge of the mirror's copy with a record from the server (rule 3: implemented in

@@ -4,8 +4,9 @@
  */
 import type { WxtBrowser } from 'wxt/browser';
 import type { AnyModule } from '../engine/module.ts';
+import { HistoryModule } from './history/module.ts';
 import { TabsModule } from './tabs/module.ts';
 
 export function createModules(browser: WxtBrowser): AnyModule[] {
-  return [new TabsModule(browser)];
+  return [new TabsModule(browser), new HistoryModule(browser)];
 }
