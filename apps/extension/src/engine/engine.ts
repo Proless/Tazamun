@@ -180,7 +180,10 @@ export class SyncEngine {
     }
 
     await this.#publish({ state: 'syncing' }, meta);
-    const modules = this.#deps.modules.filter((m) => switches.modules[m.collection.name] !== false);
+    // ENG-12: switched-off modules are skipped; MOB-2: so are modules not available here.
+    const modules = this.#deps.modules.filter(
+      (m) => switches.modules[m.collection.name] !== false && m.capability?.() !== 'none',
+    );
     const ctx: RunContext = {
       session,
       client: this.#deps.client(session.serverUrl, session.token),
@@ -239,7 +242,11 @@ export class SyncEngine {
     };
     for (const name of [...this.#retiring]) {
       const module = this.#deps.modules.find((m) => m.collection.name === name);
-      const changes = (await module?.retire?.(this.#detectContext(ctx, name))) ?? [];
+      // MOB-6: a module not available here never deletes its records.
+      const available = module !== undefined && module.capability?.() !== 'none';
+      const changes = available
+        ? ((await module.retire?.(this.#detectContext(ctx, name))) ?? [])
+        : [];
       if (module !== undefined) await this.#queueChanges(ctx, module, changes);
       this.#retiring.delete(name);
     }
