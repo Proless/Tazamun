@@ -87,9 +87,10 @@ export interface SyncModule<Data> {
   /**
    * Optional: register the browser events that may mean a local change, calling `notify` for
    * each. The background calls it synchronously at its top level (MV3) and then runs
-   * `detectLocalChanges` after `debounceMs` of quiet.
+   * `detectLocalChanges` after `debounceMs` of quiet, or after `delayMs` when given (a module
+   * working through a backlog, like the history import, asks for its next run sooner).
    */
-  watch?(notify: () => void): void;
+  watch?(notify: (delayMs?: number) => void): void;
   /**
    * Optional (PRIV-2): the module is being turned off on this device and the user chose to delete
    * this device's data for it from the server. Return the deletions; the engine publishes them.

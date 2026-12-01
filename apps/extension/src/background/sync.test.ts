@@ -105,6 +105,27 @@ describe('BackgroundSync', () => {
     expect(module.detectCalls).toBe(1);
   });
 
+  it('runs sooner when a module asks for a shorter delay (PERF-3)', async () => {
+    vi.useFakeTimers();
+    let notify: ((delayMs?: number) => void) | undefined;
+    const module = Object.assign(new FakeTabsModule(tabsWith('https://example.org/')), {
+      watch: (n: (delayMs?: number) => void) => {
+        notify = n;
+      },
+    });
+    const sync = new BackgroundSync(browser, {
+      store: Promise.resolve(new MemoryStore()),
+      modules: [module],
+    });
+    sync.watchModules();
+    notify?.(250);
+    await vi.advanceTimersByTimeAsync(300);
+    vi.useRealTimers();
+    await vi.waitFor(() => {
+      expect(module.detectCalls).toBe(1);
+    });
+  });
+
   it('syncs when the account or settings change, not on its own status writes', async () => {
     const module = new FakeTabsModule();
     const sync = new BackgroundSync(browser, {

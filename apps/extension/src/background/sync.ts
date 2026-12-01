@@ -105,8 +105,8 @@ export class BackgroundSync {
    */
   watchModules(): void {
     for (const module of this.#modules) {
-      module.watch?.(() => {
-        this.localChange(module.debounceMs);
+      module.watch?.((delayMs) => {
+        this.localChange(delayMs ?? module.debounceMs);
       });
     }
   }
