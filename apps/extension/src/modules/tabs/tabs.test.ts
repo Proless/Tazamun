@@ -10,6 +10,12 @@ import { isSyncableUrl, parseExclusion, parseExclusions } from '../../lib/exclus
 import { TabsModule } from './module.ts';
 import { openWindow } from './open.ts';
 import {
+  RECENT_REMOVALS_KEY,
+  clearRecentTabs,
+  removeRecentTab,
+  withoutRemoved,
+} from './recent-removal.ts';
+import {
   buildTabsData,
   syncableFavicon,
   windowsFromTabs,
@@ -334,6 +340,53 @@ describe('TabsModule with the engine', () => {
     expect(again.deleted ? undefined : again.data.recent).toBeUndefined();
   });
 
+  it('removes entries from its own recently closed list, and clears it (TAB-12)', async () => {
+    const server = new FakeServer();
+    const a = engine(server, 'dev_A');
+    windows = [
+      win([tab('https://a.example/'), tab('https://b.example/'), tab('https://c.example/')]),
+    ];
+    await a.engine.sync('local-change');
+    windows = [];
+    await a.engine.sync('local-change');
+    const recent = async () => {
+      const p = (await a.store.getMirror('tabs', 'dev_A'))?.payload as
+        schema.Payload<schema.TabsData> | undefined;
+      return p === undefined || p.deleted ? undefined : p.data.recent?.map((r) => r.url);
+    };
+    expect(await recent()).toEqual([
+      'https://a.example/',
+      'https://b.example/',
+      'https://c.example/',
+    ]);
+
+    await removeRecentTab(browser, { url: 'https://b.example/', closedAt: NOW });
+    await a.engine.sync('local-change');
+    expect(await recent()).toEqual(['https://a.example/', 'https://c.example/']);
+    expect(
+      (await browser.storage.local.get(RECENT_REMOVALS_KEY))[RECENT_REMOVALS_KEY],
+    ).toBeUndefined();
+    // Stays removed: nothing changes on the next run, nothing is pushed.
+    const seq = server.seq;
+    await a.engine.sync('alarm');
+    expect(server.seq).toBe(seq);
+
+    // Opened and closed again later: a new closure, listed again.
+    windows = [win([tab('https://b.example/')])];
+    await a.engine.sync('local-change');
+    windows = [];
+    await a.engine.sync('local-change');
+    expect(await recent()).toEqual([
+      'https://b.example/',
+      'https://a.example/',
+      'https://c.example/',
+    ]);
+
+    await clearRecentTabs(browser, NOW);
+    await a.engine.sync('local-change');
+    expect(await recent()).toBeUndefined();
+  });
+
   it('shows the tabs on another device and never writes them to its browser', async () => {
     const server = new FakeServer();
     const a = engine(server, 'dev_A');
@@ -528,9 +581,11 @@ describe('tabs without a windows API (MOB-3, MOB-4)', () => {
     const tabs = Object.fromEntries(
       [...names, 'onReplaced', 'onUpdated'].map((n) => [n, event(n)]),
     );
-    const minimal = { tabs } as unknown as typeof browser;
+    const minimal = { tabs, storage: { onChanged: event('storage') } } as unknown as typeof browser;
     new TabsModule(minimal).watch(() => undefined);
-    expect(registered).toHaveLength(8);
+    // Eight tab events and the TAB-12 queue; no window events.
+    expect(registered).toHaveLength(9);
+    expect(registered).not.toContain('onFocusChanged');
   });
 
   it('opens a window’s tabs as separate tabs, the first one active (MOB-4)', async () => {
@@ -550,5 +605,26 @@ describe('tabs without a windows API (MOB-3, MOB-4)', () => {
       { url: 'https://a.example/', active: true },
       { url: 'https://b.example/', active: false },
     ]);
+  });
+});
+
+describe('withoutRemoved (TAB-12)', () => {
+  const entry = (url: string, closedAt: number): schema.RecentTab => ({
+    url,
+    title: url,
+    closedAt,
+  });
+
+  it('drops one entry by URL and close time, or every entry up to a time', () => {
+    const recent = [
+      entry('https://a.example/', 30),
+      entry('https://b.example/', 20),
+      entry('https://a.example/', 10),
+    ];
+    expect(withoutRemoved(recent, [{ key: 'k', url: 'https://a.example/', closedAt: 10 }])).toEqual(
+      recent.slice(0, 2),
+    );
+    expect(withoutRemoved(recent, [{ key: 'k', upTo: 20 }])).toEqual(recent.slice(0, 1));
+    expect(withoutRemoved(recent, [])).toEqual(recent);
   });
 });

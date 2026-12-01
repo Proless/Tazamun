@@ -17,6 +17,12 @@ import type {
 } from '../../engine/module.ts';
 import { tabsCapability } from '../capabilities.ts';
 import {
+  RECENT_REMOVALS_KEY,
+  recentRemovalQueue,
+  withoutRemoved,
+  type RecentRemoval,
+} from './recent-removal.ts';
+import {
   buildTabsData,
   windowsFromTabs,
   withRecent,
@@ -37,9 +43,14 @@ export class TabsModule implements SyncModule<schema.TabsData> {
   readonly #browser: WxtBrowser;
   readonly #now: () => number;
 
+  readonly #removals: ReturnType<typeof recentRemovalQueue>;
+  /** TAB-12: the removals the last detect applied, emptied from the queue once committed. */
+  #pending: readonly RecentRemoval[] = [];
+
   constructor(browser: WxtBrowser, now: () => number = () => Date.now()) {
     this.#browser = browser;
     this.#now = now;
+    this.#removals = recentRemovalQueue(browser);
   }
 
   /** MOB-2: tabs work wherever `tabs.query` does. */
@@ -64,10 +75,17 @@ export class TabsModule implements SyncModule<schema.TabsData> {
     const current = await ctx.mirror.get(ctx.deviceId);
     const previous =
       current === undefined || current.payload.deleted ? undefined : current.payload.data;
+    // TAB-12: entries the user removed from the recently closed list leave it before it's rebuilt.
+    const removals = await this.#removals.read();
+    this.#pending = removals;
+    const kept =
+      previous === undefined || removals.length === 0
+        ? previous
+        : { ...previous, recent: withoutRemoved(previous.recent ?? [], removals) };
     // TAB-10: what was open before and isn't now moves to the recently closed list.
     const data = withRecent(
       live,
-      previous,
+      kept,
       this.#now(),
       (entry) => (includePrivate || entry.private !== true) && isSyncableUrl(entry.url, exclusions),
     );
@@ -87,6 +105,13 @@ export class TabsModule implements SyncModule<schema.TabsData> {
   /** WXT's types say `windows` always exists; Firefox for Android has none. */
   #windows(): WindowsApi | undefined {
     return (this.#browser as { windows?: WindowsApi }).windows;
+  }
+
+  /** TAB-12: the removals are in the committed record now; empty them from the queue. */
+  async detectCommitted(): Promise<void> {
+    const handled = new Set(this.#pending.map((r) => r.key));
+    this.#pending = [];
+    if (handled.size > 0) await this.#removals.remove((r) => handled.has(r.key));
   }
 
   merge(
@@ -123,6 +148,10 @@ export class TabsModule implements SyncModule<schema.TabsData> {
     tabs.onDetached.addListener(notify);
     tabs.onActivated.addListener(notify);
     tabs.onReplaced.addListener(notify);
+    // TAB-12: the popup queued a removal from the recently closed list.
+    this.#browser.storage.onChanged.addListener((changes, area) => {
+      if (area === 'local' && RECENT_REMOVALS_KEY in changes) notify();
+    });
     tabs.onUpdated.addListener((_id, change) => {
       if (
         change.url !== undefined ||

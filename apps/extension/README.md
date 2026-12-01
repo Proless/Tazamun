@@ -18,6 +18,7 @@ The Tazamun browser extension for Chrome, Edge and Firefox, built with [WXT](htt
 | Popup: *Tabs on other browsers* by device and window, last seen, open one or all (TAB-6) | Done |
 | Tabs without a `windows` API (Firefox for Android): one window from `tabs.query` (plus a private one if allowed), tab events only, *Open all* as separate tabs (MOB-3, MOB-4) | Done |
 | Module capabilities (MOB-2, MOB-6): each module says *write*, *read* or *none* from the APIs present; the engine skips *none* modules, retire included; history without access to the browser's history is read only (shows and searches the others', records nothing), with a button to allow access | Done |
+| *Recently closed* in this browser's own list: *Remove* per tab, and *Clear all* after a confirmation (TAB-12) | Done |
 | Popup organized by browser (UI-1, ADR-0016): a picker with *All browsers*, each other browser and *This browser*; the tabs and the history search follow it; *Open all* for a browser with several windows; the choice is remembered. Wording says *update* and *publish*, not *sync* | Done |
 | Icons (placeholder design) in `public/icons/` | Done |
 
