@@ -16,7 +16,17 @@ import type {
   SyncRecord,
 } from '../../engine/module.ts';
 import { tabsCapability } from '../capabilities.ts';
-import { buildTabsData, withRecent, type BrowserWindow } from './snapshot.ts';
+import {
+  buildTabsData,
+  windowsFromTabs,
+  withRecent,
+  type BrowserTab,
+  type BrowserWindow,
+} from './snapshot.ts';
+
+type WindowsApi = Partial<
+  Pick<WxtBrowser['windows'], 'getAll' | 'onCreated' | 'onRemoved' | 'onFocusChanged'>
+>;
 
 /** TAB-5: tab events come in bursts (a page loading fires several); wait for them to settle. */
 export const TABS_DEBOUNCE_MS = 5_000;
@@ -45,12 +55,12 @@ export class TabsModule implements SyncModule<schema.TabsData> {
     ctx: DetectContext<schema.TabsData>,
   ): Promise<LocalChange<schema.TabsData>[]> {
     const [windows, settings] = await Promise.all([
-      this.#browser.windows.getAll({ populate: true, windowTypes: ['normal'] }),
+      this.#readWindows(),
       getSettings(this.#browser),
     ]);
     const exclusions = parseExclusions(settings.exclusions);
     const includePrivate = settings.includePrivate.tabs;
-    const live = buildTabsData(windows as BrowserWindow[], { exclusions, includePrivate });
+    const live = buildTabsData(windows, { exclusions, includePrivate });
     const current = await ctx.mirror.get(ctx.deviceId);
     const previous =
       current === undefined || current.payload.deleted ? undefined : current.payload.data;
@@ -63,6 +73,20 @@ export class TabsModule implements SyncModule<schema.TabsData> {
     );
     if (previous !== undefined && merge.jsonEqual(previous, data)) return [];
     return [{ id: ctx.deviceId, data }];
+  }
+
+  /** The browser's windows with their tabs; without a `windows` API, built from `tabs.query` (MOB-3). */
+  async #readWindows(): Promise<BrowserWindow[]> {
+    const windows = this.#windows();
+    if (typeof windows?.getAll === 'function') {
+      return (await windows.getAll({ populate: true, windowTypes: ['normal'] })) as BrowserWindow[];
+    }
+    return windowsFromTabs((await this.#browser.tabs.query({})) as BrowserTab[]);
+  }
+
+  /** WXT's types say `windows` always exists; Firefox for Android has none. */
+  #windows(): WindowsApi | undefined {
+    return (this.#browser as { windows?: WindowsApi }).windows;
   }
 
   merge(
@@ -110,8 +134,10 @@ export class TabsModule implements SyncModule<schema.TabsData> {
         notify();
       }
     });
-    this.#browser.windows.onCreated.addListener(notify);
-    this.#browser.windows.onRemoved.addListener(notify);
-    this.#browser.windows.onFocusChanged.addListener(notify);
+    // MOB-3: without a `windows` API, the tab events above are all there is.
+    const windows = this.#windows();
+    windows?.onCreated?.addListener(notify);
+    windows?.onRemoved?.addListener(notify);
+    windows?.onFocusChanged?.addListener(notify);
   }
 }

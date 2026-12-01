@@ -39,6 +39,24 @@ export interface BuildOptions {
   readonly includePrivate: boolean;
 }
 
+/**
+ * MOB-3 (ADR-0012): where there is no `windows` API (Firefox for Android), the tabs from
+ * `tabs.query` as windows: one with the normal tabs, focused, and one with the private tabs if the
+ * browser reports any, so TAB-2's private-window rule applies unchanged. The `tabs` schema stays
+ * the same, so other browsers need no update to show them.
+ */
+export function windowsFromTabs(tabs: readonly BrowserTab[]): BrowserWindow[] {
+  const normal = tabs.filter((t) => !t.incognito);
+  const private_ = tabs.filter((t) => t.incognito);
+  const windows: BrowserWindow[] = [
+    { incognito: false, focused: true, type: 'normal', tabs: normal },
+  ];
+  if (private_.length > 0) {
+    windows.push({ incognito: true, focused: false, type: 'normal', tabs: private_ });
+  }
+  return windows;
+}
+
 export function buildTabsData(
   windows: readonly BrowserWindow[],
   options: BuildOptions,
