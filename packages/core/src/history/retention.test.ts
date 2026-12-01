@@ -4,9 +4,10 @@ import type { HistoryData } from '../schema/index.ts';
 import { DAY_MS, historyExpiry } from './retention.ts';
 
 const data = (times: number[], clearedAt?: number): HistoryData => ({
+  deviceId: 'dev_A',
   url: 'https://example.org/',
   title: '',
-  visits: times.map((time) => ({ deviceId: 'dev_A', time, transition: 'link' })),
+  visits: times.map((time) => ({ time, transition: 'link' })),
   ...(clearedAt === undefined ? {} : { clearedAt }),
 });
 

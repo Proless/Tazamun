@@ -1,8 +1,8 @@
 /**
- * Turn visits read from the browser into local changes for the history collection (HIS-1, HIS-2):
- * filter (TAB-3 schemes, PRIV-3 exclusions), normalize, key, and merge with the mirror. Only
- * records that gain a visit become changes, so re-reading the same visits changes nothing (PERF-5,
- * and safe after a crash before the cursor moved).
+ * Turn visits read from the browser into local changes for the history collection (HIS-1, HIS-2,
+ * ADR-0016): filter (TAB-3 schemes, PRIV-3 exclusions), normalize, key this browser's record for
+ * each page, and add the visits to it. Only records that gain a visit become changes, so re-reading
+ * the same visits changes nothing (PERF-5, and safe after a crash before the cursor moved).
  */
 import { history, hlc, merge, type schema } from '@tazamun/core';
 import type { DetectContext, LocalChange } from '../../engine/module.ts';
@@ -42,7 +42,7 @@ export async function historyChanges(
     } catch {
       continue;
     }
-    const id = await ctx.keyedId(url);
+    const id = await ctx.keyedId(history.historyIdInput(ctx.deviceId, url));
     const latest = Math.max(...entry.visits.map((v) => v.time));
     const group = groups.get(id) ?? { url, title: '', titleTime: -1, visits: [] };
     group.visits.push(...entry.visits);
@@ -54,30 +54,36 @@ export async function historyChanges(
   }
 
   const changes: LocalChange<schema.HistoryData>[] = [];
-  const zero = hlc.serialize({ wallTime: 0, counter: 0, deviceId: ctx.deviceId });
   for (const [id, group] of groups) {
     const existing = (await ctx.mirror.get(id))?.payload;
-    const previous = existing === undefined || existing.deleted ? undefined : existing.data;
-    // An imported visit is a visit this device may already have recorded with its real
+    // A tombstone counts as a removal at its time (HIS-8), as in the merge.
+    const previous: schema.HistoryData | undefined =
+      existing === undefined
+        ? undefined
+        : existing.deleted
+          ? {
+              deviceId: ctx.deviceId,
+              url: group.url,
+              title: '',
+              visits: [],
+              clearedAt: hlc.parse(existing.hlc).wallTime,
+            }
+          : existing.data;
+    // An imported visit is a visit this browser may already have recorded with its real
     // transition (history turned off and on again): don't count it twice.
-    const own = new Set(
-      (previous?.visits ?? []).filter((v) => v.deviceId === ctx.deviceId).map((v) => v.time),
-    );
+    const known = new Set((previous?.visits ?? []).map((v) => v.time));
     const visits = group.visits.filter(
-      (v) => v.transition !== IMPORTED_TRANSITION || !own.has(v.time),
+      (v) => v.transition !== IMPORTED_TRANSITION || !known.has(v.time),
     );
     if (visits.length === 0) continue;
-    const merged = merge.mergeHistory(existing, {
-      v: 1,
-      deleted: false,
-      hlc: existing?.hlc ?? zero,
-      data: { url: group.url, title: group.title, visits },
-    });
-    if (merged.deleted) continue;
-    // Nothing new survived (already known, or before a deletion): no change, not even the title.
-    if (merge.jsonEqual(merged.data.visits, previous?.visits ?? [])) continue;
-    const title = group.title !== '' ? group.title : (previous?.title ?? '');
-    changes.push({ id, data: { ...merged.data, url: group.url, title } });
+    const next = merge.withVisits(
+      previous,
+      { deviceId: ctx.deviceId, url: group.url, title: group.title },
+      visits,
+    );
+    // Nothing new survived (already known, or before a removal): no change, not even the title.
+    if (merge.jsonEqual(next.visits, previous?.visits ?? [])) continue;
+    changes.push({ id, data: next });
   }
   return changes;
 }

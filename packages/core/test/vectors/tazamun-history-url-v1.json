@@ -1,5 +1,5 @@
 {
-  "source": "Tazamun history URL normalization v1 (HIS-1, ADR-0013). Expected URLs written by hand from the rules in ADR-0013; record IDs computed independently with node:crypto (HKDF-SHA256 with info \"tazamun/v1/id/history\" over the format-v1 account key, then HMAC-SHA256 truncated to 16 bytes). These values decide every history record ID: if a test fails, the format changed, which needs a migration.",
+  "source": "Tazamun history URL normalization v1 (HIS-1, ADR-0013) and history record IDs (ADR-0016). Expected URLs written by hand from the rules in ADR-0013; record IDs computed independently with node:crypto (HKDF-SHA256 with info \"tazamun/v1/id/history\" over the format-v1 account key, then HMAC-SHA256 over deviceId + \"\\n\" + normalized URL, truncated to 16 bytes). These values decide every history record ID: if a test fails, the format changed, which needs a migration.",
   "accountKeyHex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
   "normalize": [
     {
@@ -117,23 +117,27 @@
   "ids": [
     {
       "input": "https://example.org/",
+      "deviceId": "dev_A-1",
       "url": "https://example.org/",
-      "id": "1A1y8o02_HltJmCbVg9GnA"
+      "id": "Wf-UvjY8GPJKDGKjoFGOXw"
     },
     {
       "input": "HTTPS://Example.ORG/Path/Page?Q=1#frag",
+      "deviceId": "Zm9vYmFyYmF6cXV4",
       "url": "https://example.org/Path/Page?Q=1",
-      "id": "e2GDEILx6ds7pa2-jD-3yA"
+      "id": "CGUoDYukeXXP2_2ddGPPDw"
     },
     {
       "input": "https://bücher.example",
+      "deviceId": "dev_A-1",
       "url": "https://xn--bcher-kva.example/",
-      "id": "uAtxO6fl3I-tH-gz07wydg"
+      "id": "9bfwv3G2FSO6RZmzQWOphQ"
     },
     {
       "input": "https://user:pw@example.org/caf%c3%a9?q=%2f#top",
+      "deviceId": "Zm9vYmFyYmF6cXV4",
       "url": "https://example.org/caf%C3%A9?q=%2F",
-      "id": "PWI4fN5bljUP_eG9hhFjXg"
+      "id": "8UU6RT_s_VFmgV4aJbd6EQ"
     }
   ]
 }

@@ -82,53 +82,51 @@ describe('tabs', () => {
   });
 });
 
-describe('history', () => {
-  const visit = { deviceId: 'dev-a', time: T, transition: 'link' };
+describe('history (version 2, ADR-0016)', () => {
+  const visit = { time: T, transition: 'link' };
+  const page = { deviceId: 'dev-a', url: 'https://example.org/', title: 'Example' };
+  const decode2 = (data: unknown, v = 2) =>
+    decodePayload(history, JSON.parse(JSON.stringify({ v, deleted: false, hlc: HLC, data })));
 
-  it('accepts up to 50 visits (HIS-2)', () => {
+  it('accepts up to 50 visits of the owning browser (HIS-2)', () => {
     const visits = Array.from({ length: MAX_VISITS }, (_, i) => ({ ...visit, time: T + i }));
-    expect(decode(history, { url: 'https://example.org/', title: 'Example', visits }).status).toBe(
-      'ok',
-    );
-    expect(
-      decode(history, { url: 'https://example.org/', title: 'Example', visits: [...visits, visit] })
-        .status,
-    ).toBe('invalid');
+    expect(decode2({ ...page, visits }).status).toBe('ok');
+    expect(decode2({ ...page, visits: [...visits, visit] }).status).toBe('invalid');
+  });
+
+  it('needs the owner, a valid device ID', () => {
+    expect(decode2({ url: page.url, title: page.title, visits: [] }).status).toBe('invalid');
+    expect(decode2({ ...page, deviceId: 'dev a', visits: [] }).status).toBe('invalid');
+  });
+
+  it('rejects version-1 records, which were shared by every browser (ADR-0014)', () => {
+    const shared = { url: page.url, title: '', visits: [{ ...visit, deviceId: 'dev-a' }] };
+    expect(decode2(shared, 1)).toEqual({
+      status: 'invalid',
+      issues: [{ path: ['v'], code: 'unsupported_version' }],
+    });
   });
 
   it('accepts transition types it has never seen', () => {
-    const data = {
-      url: 'https://example.org/',
-      title: '',
-      visits: [{ ...visit, transition: 'some_future_type' }],
-    };
-    expect(decode(history, data).status).toBe('ok');
+    const data = { ...page, visits: [{ ...visit, transition: 'some_future_type' }] };
+    expect(decode2(data).status).toBe('ok');
   });
 
   it('marks private-window visits with private: true only (HIS-5)', () => {
-    const data = (extra: object) => ({
-      url: 'https://example.org/',
-      title: '',
-      visits: [{ ...visit, ...extra }],
-    });
-    expect(decode(history, data({ private: true })).status).toBe('ok');
-    expect(decode(history, data({ private: false })).status).toBe('invalid');
+    const data = (extra: object) => ({ ...page, visits: [{ ...visit, ...extra }] });
+    expect(decode2(data({ private: true })).status).toBe('ok');
+    expect(decode2(data({ private: false })).status).toBe('invalid');
   });
 
-  it('accepts a deletion time and no visits (HIS-8)', () => {
-    const data = { url: 'https://example.org/', title: '', visits: [], clearedAt: T };
-    expect(decode(history, data).status).toBe('ok');
-    expect(decode(history, { ...data, clearedAt: -1 }).status).toBe('invalid');
+  it('accepts a removal time and no visits (HIS-8)', () => {
+    const data = { ...page, visits: [], clearedAt: T };
+    expect(decode2(data).status).toBe('ok');
+    expect(decode2({ ...data, clearedAt: -1 }).status).toBe('invalid');
   });
 
   it('keeps fields it does not know, on the record and on visits', () => {
-    const data = {
-      url: 'https://example.org/',
-      title: '',
-      visits: [{ ...visit, future: 1 }],
-      future: 'kept',
-    };
-    const result = decode(history, data);
+    const data = { ...page, visits: [{ ...visit, future: 1 }], future: 'kept' };
+    const result = decode2(data);
     expect(result.status === 'ok' && !result.payload.deleted && result.payload.data).toEqual(data);
   });
 });

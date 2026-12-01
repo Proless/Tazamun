@@ -46,7 +46,9 @@ Read this before changing anything in `packages/core`. The repository-wide rules
 - `HistoryUrlError` never carries the URL (rule 5).
 
 ### History merge
-- `mergeHistory` must stay a semilattice join ([ADR-0014](../../docs/adr/0014-history-merge-and-deletion-watermark.md)). Two traps the property tests caught: taking the tombstone's HLC as the record's HLC (it then wins the title in later merges), and breaking HLC ties by canonical JSON that includes visits or `clearedAt` (they change with every merge). Keep both out of the title decision.
+- `mergeHistory` must stay a semilattice join ([ADR-0016](../../docs/adr/0016-browser-centric-view.md)): newest version by HLC, plus the latest `clearedAt`, with visits up to it dropped. Dropping by a time commutes with capping to the newest; dropping anything else (a device's newest visits, a range) would not, and would break the join. Two traps the property tests caught (in ADR-0014's merge, still relevant): taking the tombstone's HLC as the record's HLC (it then wins the title in later merges), and breaking HLC ties by canonical JSON that includes visits or `clearedAt` (they change with every merge). Keep both out of the title decision. Equal HLCs unite their visits, so filtered intermediate results can't change the outcome.
+- **History record IDs include the device ID** (`historyIdInput`: `deviceId + "\n" + normalizedUrl`). They're a stored format: `test/vectors/tazamun-history-url-v1.json` pins them. The payload carries the owner (`deviceId`) too, because the ID is opaque to the browsers that group pages.
+- `history` is collection version 2. Version-1 records (shared per page, ADR-0014) have no migration and decode as `invalid`; the extension drops them from its mirror after the update.
 - A deletion merged into a live record stays live with `clearedAt` and maybe no visits. Don't "simplify" that into a tombstone: the title and the deletion time would be lost and merges would depend on order. Callers must treat a record with no visits as deleted.
 - Visits are sorted newest first, then by device ID and transition with plain string comparison (not `localeCompare`), so every runtime sorts the same.
 

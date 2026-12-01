@@ -396,6 +396,26 @@ describe('SyncEngine', () => {
     expect(server.collection('tabs').get('dev_N')?.seq).toBe(1);
   });
 
+  it('drops records it can no longer read after an update, without pushing (ADR-0016)', async () => {
+    const server = new FakeServer();
+    const b = device(server, 'dev_B');
+    await b.engine.sync('startup');
+    // A record stored by the previous version, in a shape this version's schema rejects.
+    const old = { v: 1, deleted: false, hlc: '001795000000000:00000000:dev_A', data: {} };
+    await b.store.commit({ mirrorPut: [{ collection: 'tabs', id: 'dev_A', payload: old }] });
+    const seq = server.seq;
+
+    // Same version: nothing is checked.
+    await b.engine.sync('alarm');
+    expect(await mirrored(b, 'dev_A')).toEqual(old);
+
+    b.setVersion('0.2.0');
+    await b.engine.sync('alarm');
+    expect(await b.store.getMirror('tabs', 'dev_A')).toBeUndefined();
+    expect(b.module.applied.map((r) => [r.id, r.payload.deleted])).toEqual([['dev_A', true]]);
+    expect(server.seq).toBe(seq);
+  });
+
   it('stops syncing when the server needs a newer client (SRS 4.4.1)', async () => {
     const server = new FakeServer();
     server.minClientVersion = '9.0.0';
@@ -516,9 +536,10 @@ describe('detect context for keyed modules (HIS-1)', () => {
           {
             id: keyed,
             data: {
+              deviceId: 'dev_A',
               url: 'https://example.org/',
               title: '',
-              visits: [{ deviceId: 'dev_A', time: 1, transition: 'link' }],
+              visits: [{ time: 1, transition: 'link' }],
             },
           },
         ];
@@ -544,7 +565,7 @@ describe('record expiry (HIS-7)', () => {
   const DAY = 86_400_000;
   type History = schema.HistoryData;
 
-  /** A history-like module: publishes `next` once, merges by visit union, expires 30 days after the latest visit. */
+  /** A history-like module: publishes `next` once, merges as history does, expires 30 days after the latest visit. */
   function expiringModule(): AnyModule & { next: { id: string; data: History }[] } {
     const module = {
       collection: schema.COLLECTIONS.history,
@@ -567,10 +588,12 @@ describe('record expiry (HIS-7)', () => {
     return module;
   }
 
-  const page = (deviceId: string, time: number): History => ({
+  const page = (deviceId: string, time: number, clearedAt?: number): History => ({
+    deviceId,
     url: 'https://example.org/',
     title: '',
-    visits: [{ deviceId, time, transition: 'link' }],
+    visits: [{ time, transition: 'link' }],
+    ...(clearedAt === undefined ? {} : { clearedAt }),
   });
   const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
@@ -582,17 +605,21 @@ describe('record expiry (HIS-7)', () => {
     const b = device(server, 'dev_B', [modB]);
     const t = a.clock.now;
 
-    modA.next = [{ id: 'page', data: page('dev_A', t - 2 * DAY) }];
+    modA.next = [{ id: 'page', data: page('dev_A', t - 2 * DAY, t - 3 * DAY) }];
     await a.engine.sync('local-change');
     expect(server.collection('history').get('page')?.expiresAt).toBe(iso(t - 2 * DAY + 30 * DAY));
 
-    // B overwrites the record with only its own visit; A merges both and pushes the union back,
-    // with the union's expiry (ENG-8). Without the hook the push-back would drop the expiry.
-    modB.next = [{ id: 'page', data: page('dev_B', t - 5 * DAY) }];
+    // B writes a newer version without A's removal time; A merges, keeps the removal time
+    // (HIS-8) and pushes the result back with its expiry (ENG-8). Without the hook the push-back
+    // would drop the expiry.
+    modB.next = [{ id: 'page', data: page('dev_B', t - DAY) }];
     await b.engine.sync('local-change');
     await a.engine.sync('alarm');
     const stored = server.collection('history').get('page');
-    expect(stored?.expiresAt).toBe(iso(t - 2 * DAY + 30 * DAY));
+    expect(stored?.expiresAt).toBe(iso(t - DAY + 30 * DAY));
+    const merged = (await a.store.getMirror('history', 'page'))?.payload as
+      schema.Payload<History> | undefined;
+    expect(merged?.deleted === false && merged.data.clearedAt).toBe(t - 3 * DAY);
   });
 
   it('removes expired records from the mirror once a day, without pushing anything', async () => {

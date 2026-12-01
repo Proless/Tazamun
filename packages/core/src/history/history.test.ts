@@ -3,7 +3,8 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import kat from '../../test/vectors/tazamun-history-url-v1.json' with { type: 'json' };
 import { deriveAccountKeys, generateAccountKey } from '../crypto/keys.ts';
-import { historyRecordKey } from './id.ts';
+import { keyedId } from '../crypto/ids.ts';
+import { historyIdInput, historyRecordKey } from './id.ts';
 import { HistoryUrlError, normalizeHistoryUrl } from './url.ts';
 
 const hex = (value: string): Uint8Array<ArrayBuffer> =>
@@ -69,24 +70,40 @@ describe('normalizeHistoryUrl, format v1', () => {
   });
 });
 
-describe('historyRecordKey', () => {
-  it.each(kat.ids)('derives the pinned ID for $input', async ({ input, url, id }) => {
-    const idKey = await (await deriveAccountKeys(hex(kat.accountKeyHex))).historyIdKey();
-    expect(await historyRecordKey(idKey, input)).toEqual({ id, url });
-  });
+describe('historyRecordKey (ADR-0016)', () => {
+  it.each(kat.ids)(
+    'derives the pinned ID for $input on $deviceId',
+    async ({ input, deviceId, url, id }) => {
+      const idKey = await (await deriveAccountKeys(hex(kat.accountKeyHex))).historyIdKey();
+      expect(await historyRecordKey(idKey, deviceId, input)).toEqual({ id, url });
+    },
+  );
 
-  it('gives the same ID for URLs that normalize the same, and another for other pages', async () => {
+  it('gives one ID per browser and page: same page and browser agree, others differ', async () => {
     const idKey = await (await deriveAccountKeys(generateAccountKey())).historyIdKey();
-    const a = await historyRecordKey(idKey, 'HTTPS://Example.org:443/page#one');
-    const b = await historyRecordKey(idKey, 'https://example.org/page#two');
-    const c = await historyRecordKey(idKey, 'https://example.org/page/');
+    const a = await historyRecordKey(idKey, 'dev_A', 'HTTPS://Example.org:443/page#one');
+    const b = await historyRecordKey(idKey, 'dev_A', 'https://example.org/page#two');
+    const c = await historyRecordKey(idKey, 'dev_A', 'https://example.org/page/');
+    const otherBrowser = await historyRecordKey(idKey, 'dev_B', 'https://example.org/page');
     expect(a).toEqual(b);
     expect(c.id).not.toBe(a.id);
+    // Same page in another browser: another record, but the same URL to group by.
+    expect(otherBrowser.id).not.toBe(a.id);
+    expect(otherBrowser.url).toBe(a.url);
     expect(a.id).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  });
+
+  it('derives the ID from historyIdInput, as modules do through the engine', async () => {
+    const idKey = await (await deriveAccountKeys(hex(kat.accountKeyHex))).historyIdKey();
+    const [vector] = kat.ids;
+    if (vector === undefined) throw new Error('expected a vector');
+    expect(await keyedId(idKey, historyIdInput(vector.deviceId, vector.url))).toBe(vector.id);
   });
 
   it('rejects URLs history does not accept', async () => {
     const idKey = await (await deriveAccountKeys(generateAccountKey())).historyIdKey();
-    await expect(historyRecordKey(idKey, 'chrome://history/')).rejects.toThrow(HistoryUrlError);
+    await expect(historyRecordKey(idKey, 'dev_A', 'chrome://history/')).rejects.toThrow(
+      HistoryUrlError,
+    );
   });
 });

@@ -79,10 +79,10 @@ describe('decodePayload', () => {
   it('reports where a problem is without echoing the value (no plaintext in logs)', () => {
     const secretUrl = 'https://secret.example/private-page';
     const result = decodePayload(history, {
-      v: 1,
+      v: 2,
       deleted: false,
       hlc: HLC,
-      data: { url: secretUrl, title: 7, visits: [] },
+      data: { deviceId: 'dev-a', url: secretUrl, title: 7, visits: [] },
     });
     expect(result.status).toBe('invalid');
     expect(JSON.stringify(result)).not.toContain('secret');

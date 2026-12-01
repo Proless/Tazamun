@@ -97,13 +97,24 @@ function setup(server: FakeServer, deviceId: string, now: () => number = () => N
   return { store, module, engine, notified: () => notified };
 }
 
-async function idFor(url: string): Promise<string> {
+/** The ID of `deviceId`'s record for `url` (HIS-1, ADR-0016). */
+async function idFor(url: string, deviceId = 'dev_A'): Promise<string> {
   const keys = await tzCrypto.deriveAccountKeys(accountKey);
-  return (await coreHistory.historyRecordKey(await keys.historyIdKey(), url)).id;
+  return (await coreHistory.historyRecordKey(await keys.historyIdKey(), deviceId, url)).id;
 }
 
-async function record(store: MemoryStore, url: string): Promise<schema.HistoryData | undefined> {
-  const payload = (await store.getMirror('history', await idFor(url)))?.payload as
+/** `ctx.keyedId` as the engine provides it: the account's ID key over any input. */
+async function keyed(input: string): Promise<string> {
+  const keys = await tzCrypto.deriveAccountKeys(accountKey);
+  return tzCrypto.keyedId(await keys.historyIdKey(), input);
+}
+
+async function record(
+  store: MemoryStore,
+  url: string,
+  deviceId = 'dev_A',
+): Promise<schema.HistoryData | undefined> {
+  const payload = (await store.getMirror('history', await idFor(url, deviceId)))?.payload as
     schema.Payload<schema.HistoryData> | undefined;
   return payload === undefined || payload.deleted ? undefined : payload.data;
 }
@@ -136,9 +147,7 @@ describe('history import (HIS-3, PERF-3)', () => {
     expect(await record(a.store, 'https://old.example/')).toBeUndefined();
 
     const imported = await record(a.store, 'https://example.org/page/0');
-    expect(imported?.visits).toEqual([
-      { deviceId: 'dev_A', time: NOW - 1000, transition: IMPORTED_TRANSITION },
-    ]);
+    expect(imported?.visits).toEqual([{ time: NOW - 1000, transition: IMPORTED_TRANSITION }]);
     expect(imported?.title).toBe('Title of https://example.org/page/0');
 
     // Done: no more chunks, nothing pushed again.
@@ -185,7 +194,7 @@ describe('history import (HIS-3, PERF-3)', () => {
     now = NOW + 10_000;
     await a.engine.sync('local-change');
     expect((await record(a.store, 'https://example.org/'))?.visits).toEqual([
-      { deviceId: 'dev_A', time: NOW + 1000, transition: 'typed' },
+      { time: NOW + 1000, transition: 'typed' },
     ]);
   });
 });
@@ -204,8 +213,8 @@ describe('history capture (HIS-4)', () => {
     now = NOW + 10_000;
     await a.engine.sync('local-change');
     expect((await record(a.store, 'https://example.org/a'))?.visits).toEqual([
-      { deviceId: 'dev_A', time: NOW + 2000, transition: 'link' },
-      { deviceId: 'dev_A', time: NOW + 1000, transition: 'typed' },
+      { time: NOW + 2000, transition: 'link' },
+      { time: NOW + 1000, transition: 'typed' },
     ]);
     // The fragment is not part of the record (HIS-1, ADR-0013).
     expect((await record(a.store, 'https://example.org/b'))?.url).toBe('https://example.org/b');
@@ -221,7 +230,7 @@ describe('history capture (HIS-4)', () => {
     expect(server.seq).toBe(seq + 1);
   });
 
-  it('merges the same page from two browsers into one record (HIS-1, HIS-2)', async () => {
+  it('publishes the same page as one record per browser, both with its URL (HIS-1, ADR-0016)', async () => {
     const server = new FakeServer();
     let now = NOW;
     const a = setup(server, 'dev_A', () => now);
@@ -245,15 +254,25 @@ describe('history capture (HIS-4)', () => {
     await browser.storage.local.set({ historyState: stateA });
     visits = visitsA;
     await a.engine.sync('alarm');
+    expect(server.collection('history').size).toBe(2);
     for (const store of [a.store, b.store]) {
-      const data = await record(store, 'https://example.org/page');
-      expect(data?.visits).toEqual([
-        { deviceId: 'dev_B', time: NOW + 6000, transition: 'typed' },
-        { deviceId: 'dev_A', time: NOW + 1000, transition: 'link' },
-      ]);
-      expect(data?.title).toBe('New title');
+      expect(await record(store, 'https://example.org/page', 'dev_A')).toEqual({
+        deviceId: 'dev_A',
+        url: 'https://example.org/page',
+        title: 'Old title',
+        visits: [{ time: NOW + 1000, transition: 'link' }],
+      });
+      expect(await record(store, 'https://example.org/page', 'dev_B')).toEqual({
+        deviceId: 'dev_B',
+        url: 'https://example.org/page',
+        title: 'New title',
+        visits: [{ time: NOW + 6000, transition: 'typed' }],
+      });
     }
-    expect(server.collection('history').size).toBe(1);
+    // A's record holds only A's visits, even though A has B's record in its mirror: nothing to push.
+    const seq = server.seq;
+    await a.engine.sync('alarm');
+    expect(server.seq).toBe(seq);
   });
 
   it('never syncs privileged, local or excluded pages (TAB-3, PRIV-3)', async () => {
@@ -293,7 +312,7 @@ describe('history cursors (REL-3)', () => {
         },
         all: () => Promise.resolve([]),
       },
-      keyedId: idFor,
+      keyedId: keyed,
     };
   }
 
@@ -363,7 +382,7 @@ describe('history filters (HIS-5, PRIV-1, PRIV-3)', () => {
 
     await a.engine.sync('local-change');
     expect((await record(a.store, 'https://private.example/page'))?.visits).toEqual([
-      { deviceId: 'dev_A', time: NOW, transition: 'link', private: true },
+      { time: NOW, transition: 'link', private: true },
     ]);
     // PRIV-3 applies to private windows as to any other.
     expect(await record(a.store, 'https://bank.example/login')).toBeUndefined();
@@ -406,7 +425,7 @@ describe('history filters (HIS-5, PRIV-1, PRIV-3)', () => {
         },
         all: () => Promise.resolve([]),
       },
-      keyedId: idFor,
+      keyedId: keyed,
     };
     expect(await module.detectLocalChanges(ctx)).toHaveLength(1);
     await pageLoad('https://two.example/', true);
