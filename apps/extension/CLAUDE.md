@@ -86,6 +86,8 @@ Read this before changing anything in `apps/extension`. The repository-wide rule
 - WXT's fake browser leaves `history.*` and `permissions.onAdded` unimplemented. Private page loads are simulated with `fakeBrowser.tabs.onUpdated.trigger`; the queue is written asynchronously, so tests wait for it with `vi.waitFor`. `history.test.ts` serves an in-memory history through `search` and `getVisits` and stubs the listeners.
 
 ### Options page
+- **Module capabilities (MOB-2, `modules/capabilities.ts`)** come from the APIs present, never from the platform. The options page and the modules use the same functions. History has no *none*: without the `history` API it's *read* (it still pulls, indexes and searches). Turning history on asks for access, and history turns on either way; declined means read only, with a button to ask again. A browser grants a permission only during the click, so that button calls `requestHistoryPermission` before any `await`.
+- The engine checks `capability()` on every run (a permission can be granted at any time) and skips *none* modules completely, retire included (MOB-6). *read* modules run as usual; the history module simply records no visits then.
 - Turning a module off asks first (PRIV-2): *Turn off and delete* sends a `retire` message; the engine asks the module's `retire()` for the deletions and publishes them even though the module is now skipped. The question is inline, not `window.confirm`, because it has three answers.
 - Revoking another device is possible here because the dashboard comes only in P3. Never offer it for this device; signing out is the way.
 - Renaming updates the server first, then the stored name and the device cache, so the popup's device names pick it up.

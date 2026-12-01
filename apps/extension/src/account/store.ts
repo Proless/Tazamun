@@ -34,6 +34,7 @@ export type StoredAccount = z.infer<typeof storedAccount>;
 
 /** Module IDs that exist in this version. Bookmarks and extensions follow (P4, P5). */
 export const MODULES = ['tabs', 'history'] as const;
+export type ModuleName = (typeof MODULES)[number];
 export type ModuleId = (typeof MODULES)[number];
 
 const settings = z.object({

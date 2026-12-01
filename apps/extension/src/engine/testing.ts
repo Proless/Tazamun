@@ -4,7 +4,7 @@
  * later, by module tests. Not bundled: only `*.test.ts` files import it.
  */
 import { merge, schema, type api } from '@tazamun/core';
-import type { LocalChange, SyncModule, SyncRecord } from './module.ts';
+import type { Capability, LocalChange, SyncModule, SyncRecord } from './module.ts';
 
 interface StoredRecord {
   id: string;
@@ -141,9 +141,19 @@ export class FakeTabsModule implements SyncModule<TabsData> {
   browser: TabsData | undefined;
   readonly applied: SyncRecord<TabsData>[] = [];
   detectCalls = 0;
+  /** MOB-2: what the module can do on the fake browser. */
+  available: Capability = 'write';
 
   constructor(browser?: TabsData) {
     this.browser = browser;
+  }
+
+  capability(): Capability {
+    return this.available;
+  }
+
+  retire(ctx: { deviceId: string }): Promise<LocalChange<TabsData>[]> {
+    return Promise.resolve([{ id: ctx.deviceId, deleted: true }]);
   }
 
   async detectLocalChanges(ctx: {

@@ -396,6 +396,42 @@ describe('SyncEngine', () => {
     expect(server.collection('tabs').get('dev_N')?.seq).toBe(1);
   });
 
+  it('leaves a module that is not available here alone: no detect, pull or retire (MOB-2, MOB-6)', async () => {
+    const server = new FakeServer();
+    const a = device(server, 'dev_A');
+    const b = device(server, 'dev_B');
+    a.module.browser = tabsWith('https://example.org/');
+    await a.engine.sync('local-change');
+
+    b.module.available = 'none';
+    b.module.browser = tabsWith('https://b.example/');
+    await b.engine.sync('alarm');
+    expect(b.module.detectCalls).toBe(0);
+    expect(b.module.applied).toEqual([]);
+    expect(await mirrored(b, 'dev_A')).toBeUndefined();
+    // Turning it off with "delete" deletes nothing while it isn't available here.
+    const seq = server.seq;
+    await b.engine.retire('tabs');
+    expect(server.seq).toBe(seq);
+
+    // Available again (a permission granted, say): it runs as usual.
+    b.module.available = 'write';
+    await b.engine.sync('alarm');
+    expect(b.module.detectCalls).toBe(1);
+    expect(await mirrored(b, 'dev_A')).toBeDefined();
+  });
+
+  it('runs a read-only module as usual; what it publishes is up to the module (MOB-2)', async () => {
+    const server = new FakeServer();
+    const a = device(server, 'dev_A');
+    const b = device(server, 'dev_B');
+    a.module.browser = tabsWith('https://example.org/');
+    await a.engine.sync('local-change');
+    b.module.available = 'read';
+    await b.engine.sync('alarm');
+    expect(await mirrored(b, 'dev_A')).toBeDefined();
+  });
+
   it('drops records it can no longer read after an update, without pushing (ADR-0016)', async () => {
     const server = new FakeServer();
     const b = device(server, 'dev_B');

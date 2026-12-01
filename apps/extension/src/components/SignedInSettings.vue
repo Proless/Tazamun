@@ -6,6 +6,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { browser } from 'wxt/browser';
 import type { schema } from '@tazamun/core';
 import HistoryCleared from './HistoryCleared.vue';
+import { moduleCapabilities } from '../modules/capabilities.ts';
 import HistoryRemoval from './HistoryRemoval.vue';
 import RecoveryKey from './RecoveryKey.vue';
 import { loadDevices } from '../account/devices.ts';
@@ -59,7 +60,8 @@ const historyDays = ref(90);
 /** HIS-7: choices for how long synced history is kept; 0 is forever. */
 const RETENTION_CHOICES = [90, 180, 365, 730, 0] as const;
 const historyRetention = ref(365);
-const historyDenied = ref(false);
+/** MOB-2: what each module can do on this browser; history is read only without access. */
+const capabilities = ref(moduleCapabilities(browser));
 const historyPrivate = ref(false);
 const historyProgress = ref<ImportProgress | undefined>();
 const deviceName = ref(props.account.deviceName);
@@ -236,11 +238,22 @@ function onHistoryToggle(): void {
   // No await before this call: the browser grants permissions only during the click.
   const granted = requestHistoryPermission(browser);
   historyOn.value = false;
-  void granted.then(async (ok) => {
-    historyDenied.value = !ok;
-    if (!ok) return;
+  void granted.then(async () => {
+    // MOB-5: without access (declined here, or no history API at all, as on Firefox for
+    // Android), history is still on, read only: it shows the other browsers' history.
     await setHistoryEnabled(browser, true, historyDays.value);
+    capabilities.value = moduleCapabilities(browser);
     historyOn.value = true;
+  });
+}
+
+/** Read-only history: ask again for access to this browser's history, which starts the import. */
+function allowHistoryAccess(): void {
+  // No await before this call: the browser grants permissions only during the click.
+  const granted = requestHistoryPermission(browser);
+  void granted.then(async (ok) => {
+    capabilities.value = moduleCapabilities(browser);
+    if (ok) await setHistoryEnabled(browser, true, historyDays.value);
   });
 }
 
@@ -402,10 +415,17 @@ async function revoke(device: schema.Device): Promise<void> {
     </div>
     <h3>{{ t('modulesHeading') }}</h3>
     <label class="check">
-      <input v-model="tabsOn" type="checkbox" @change="onTabsToggle" />
-      <span>
+      <input
+        v-model="tabsOn"
+        type="checkbox"
+        :disabled="capabilities.tabs === 'none'"
+        @change="onTabsToggle"
+      />
+      <span :class="{ muted: capabilities.tabs === 'none' }">
         {{ t('moduleTabs') }}
-        <span class="muted hint block">{{ t('moduleTabsHelp') }}</span>
+        <span class="muted hint block">
+          {{ capabilities.tabs === 'none' ? t('moduleUnavailable') : t('moduleTabsHelp') }}
+        </span>
       </span>
     </label>
     <label class="check nested">
@@ -446,7 +466,7 @@ async function revoke(device: schema.Device): Promise<void> {
       <input
         v-model="historyPrivate"
         type="checkbox"
-        :disabled="!historyOn"
+        :disabled="!historyOn || capabilities.history !== 'write'"
         @change="changeHistoryPrivate"
       />
       <span>
@@ -476,9 +496,16 @@ async function revoke(device: schema.Device): Promise<void> {
       </select>
       <span class="muted hint block">{{ t('historyRetentionHelp') }}</span>
     </label>
-    <p v-if="historyDenied" role="alert" class="warning-box nested">
-      {{ t('historyPermissionDenied') }}
-    </p>
+    <div
+      v-if="historyOn && capabilities.history === 'read'"
+      role="status"
+      class="warning-box nested"
+    >
+      <p>{{ t('historyReadOnly') }}</p>
+      <button type="button" class="secondary" @click="allowHistoryAccess">
+        {{ t('historyAllowAccess') }}
+      </button>
+    </div>
     <p v-if="historyProgressText" role="status" class="muted hint nested">
       {{ historyProgressText }}
     </p>

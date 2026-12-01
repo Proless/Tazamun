@@ -212,7 +212,7 @@
     "description": "Label of the device name field."
   },
   "deviceNameHelp": {
-    "message": "Shown on your other devices, for example when sending a tab. Add the profile if you use several. The server can see this name.",
+    "message": "Shown on your other browsers and in the dashboard. Add the profile if you use several. The server can see this name.",
     "description": "Hint under the device name field."
   },
   "modulesHeading": {
@@ -268,10 +268,6 @@
   "historyRetentionHelp": {
     "message": "Pages not visited for this long are removed from Tazamun, never from your browsers. Pages this browser shares get this setting, so use the same one on all your browsers.",
     "description": "Help for the history retention choice."
-  },
-  "historyPermissionDenied": {
-    "message": "History stays off: access to this browser's history wasn't granted.",
-    "description": "Shown when the user declines the history permission."
   },
   "historyImporting": {
     "message": "Importing history: $PERCENT$% ($COUNT$ entries so far).",
@@ -620,7 +616,7 @@
     "description": "Options section heading (PRIV-3)."
   },
   "exclusionsHelp": {
-    "message": "One site per line. Tabs from these sites never leave this browser, and later its history won't either. bank.example also covers its subdomains; health.example/records covers only that part of the site.",
+    "message": "One site per line. Pages from these sites never leave this browser, neither as tabs nor in its history. bank.example also covers its subdomains; health.example/records covers only that part of the site.",
     "description": "Explains the exclusion list format."
   },
   "exclusionsInvalid": {
@@ -1046,5 +1042,17 @@
   "tabsOpenAllBrowser": {
     "message": "Open all",
     "description": "TAB-6: opens every open tab of that browser here, one window per window."
+  },
+  "historyReadOnly": {
+    "message": "Read only on this browser: Tazamun shows and searches your other browsers’ history, but can’t read this browser’s history, so it isn’t shared.",
+    "description": "MOB-5: history is on without access to this browser's history (declined, or the browser has none, like Firefox for Android)."
+  },
+  "historyAllowAccess": {
+    "message": "Allow access to this browser’s history",
+    "description": "MOB-5: asks for the history permission again."
+  },
+  "moduleUnavailable": {
+    "message": "Not available on this browser. Your other browsers and the dashboard still show it.",
+    "description": "MOB-2, MOB-6: a module whose browser APIs are missing here."
   }
 }

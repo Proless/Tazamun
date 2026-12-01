@@ -5,6 +5,13 @@
  */
 import type { schema } from '@tazamun/core';
 
+/**
+ * MOB-2 (ADR-0012): what a module can do on this browser, from the APIs present. `write`: publish
+ * this browser's data and show the others'. `read`: show the others' only. `none`: not available
+ * here; the engine leaves the module alone.
+ */
+export type Capability = 'write' | 'read' | 'none';
+
 /** A decrypted, validated payload of one collection: `{v, deleted, hlc, data?}`. */
 export type Payload<Data> = schema.Payload<Data>;
 
@@ -97,6 +104,14 @@ export interface SyncModule<Data> {
   expiry?(): Promise<(payload: schema.LivePayload<Data>) => number | undefined>;
   /** Debounce for this module's change events; default PUSH_DEBOUNCE_MS (ENG-4). */
   readonly debounceMs?: number;
+  /**
+   * Optional (MOB-2): what the module can do on this browser, checked on every run (an optional
+   * permission can be granted at any time); `write` when absent. With `none` the engine skips the
+   * module entirely: no detect, no pull, no apply, no retire, so it never writes or deletes its
+   * records here (MOB-6). With `read` the engine runs it as usual; the module publishes nothing of
+   * this browser's, but may still publish changes the user starts (removing history, HIS-8).
+   */
+  capability?(): Capability;
 }
 
 /** Any module, for the engine's registry. */

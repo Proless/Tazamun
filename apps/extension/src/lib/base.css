@@ -126,6 +126,8 @@ label.check input {
 
 .hint {
   margin-block: 0.25rem 0;
+  /* Help text inside a label (whose text is bold) reads as help, not as part of the label. */
+  font-weight: normal;
   font-size: 0.875rem;
 }
 

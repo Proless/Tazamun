@@ -8,7 +8,14 @@ import type { WxtBrowser } from 'wxt/browser';
 import { merge, schema } from '@tazamun/core';
 import { getSettings } from '../../account/store.ts';
 import { isSyncableUrl, parseExclusions } from '../../lib/exclusions.ts';
-import type { DetectContext, LocalChange, SyncModule, SyncRecord } from '../../engine/module.ts';
+import type {
+  Capability,
+  DetectContext,
+  LocalChange,
+  SyncModule,
+  SyncRecord,
+} from '../../engine/module.ts';
+import { tabsCapability } from '../capabilities.ts';
 import { buildTabsData, withRecent, type BrowserWindow } from './snapshot.ts';
 
 /** TAB-5: tab events come in bursts (a page loading fires several); wait for them to settle. */
@@ -23,6 +30,11 @@ export class TabsModule implements SyncModule<schema.TabsData> {
   constructor(browser: WxtBrowser, now: () => number = () => Date.now()) {
     this.#browser = browser;
     this.#now = now;
+  }
+
+  /** MOB-2: tabs work wherever `tabs.query` does. */
+  capability(): Capability {
+    return tabsCapability(this.#browser);
   }
 
   /**

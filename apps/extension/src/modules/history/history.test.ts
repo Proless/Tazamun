@@ -791,6 +791,20 @@ describe('history search (HIS-11, HIS-12)', () => {
     ).toEqual(['dev_A']);
   });
 
+  it('read only without the history API: finds other browsers’ pages, records none (MOB-5)', async () => {
+    const { server, b, use } = await twoBrowsers();
+    await use('dev_B');
+    // B loses its history API (Firefox for Android has none; on desktop, access not granted).
+    fakeBrowser.history.search = undefined as never;
+    expect(b.module.capability()).toBe('read');
+    visit('https://example.org/never-recorded', NOW + 45_000);
+    const seq = server.seq;
+    await b.engine.sync('local-change');
+    expect(server.seq).toBe(seq);
+    const found = await (await b.index).search('example', {}, 10);
+    expect(found.map((r) => r.url)).toEqual(['https://example.org/', 'https://example.org/other']);
+  });
+
   it('builds the index from the mirror when it has none, or another account’s', async () => {
     const { a } = await twoBrowsers();
     const index = await a.index;

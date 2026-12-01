@@ -27,6 +27,7 @@ import type { WxtBrowser } from 'wxt/browser';
 import { history, merge, schema } from '@tazamun/core';
 import { getSettings } from '../../account/store.ts';
 import type {
+  Capability,
   DetectContext,
   LocalChange,
   MirrorView,
@@ -46,6 +47,7 @@ import {
   type RemovedUrl,
 } from './removal.ts';
 import { PrivateQueue, isPrivatePageLoad, type UpdatedTab } from './private.ts';
+import { historyCapability } from '../capabilities.ts';
 import { entryFor, entryForData } from './search.ts';
 import { openSearchIndex, type SearchIndex } from './search-index.ts';
 import { initialState, loadState, saveState, type HistoryState } from './state.ts';
@@ -204,6 +206,14 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
     await this.#private.consume(pending.privateVisits);
     // HIS-3: the next chunk after the debounce, not in this run, so the browser stays responsive.
     if (!state.import.done) this.#notify?.();
+  }
+
+  /**
+   * MOB-2, MOB-5: `write` with the `history` API, `read` without it (Firefox for Android, or no
+   * access granted yet): then it records no visits but pulls, indexes and searches the others'.
+   */
+  capability(): Capability {
+    return historyCapability(this.#browser);
   }
 
   merge(
