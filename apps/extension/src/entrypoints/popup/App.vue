@@ -6,11 +6,12 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { browser } from 'wxt/browser';
 import type { schema } from '@tazamun/core';
 import HistoryCleared from '../../components/HistoryCleared.vue';
+import HistorySearch from '../../components/HistorySearch.vue';
 import OtherTabs from '../../components/OtherTabs.vue';
 import { loadDevices } from '../../account/devices.ts';
 import type { SyncRecord } from '../../engine/module.ts';
 import { refreshAccountState } from '../../account/session.ts';
-import type { AccountState } from '../../account/store.ts';
+import { getSettings, type AccountState } from '../../account/store.ts';
 import type { EngineStatus } from '../../engine/engine.ts';
 import { clockNotice, statusMessageKey } from '../../engine/status.ts';
 import { t, uiLocale } from '../../lib/i18n.ts';
@@ -27,6 +28,8 @@ const state = ref<AccountState | undefined>();
 const status = ref<EngineStatus | undefined>();
 const tabs = ref<SyncRecord<schema.TabsData>[]>([]);
 const devices = ref<schema.Device[] | undefined>();
+/** HIS-11: history search shows only while history is on in this browser. */
+const historyOn = ref(false);
 let stopWatching: (() => void) | undefined;
 let poll: ReturnType<typeof setInterval> | undefined;
 
@@ -61,6 +64,7 @@ onMounted(async () => {
   state.value = await refreshAccountState(browser);
   status.value = await readStatus(browser);
   if (state.value.status !== 'signed-in') return;
+  historyOn.value = (await getSettings(browser)).modules.history;
   await loadTabs();
   // ENG-5: opening the popup checks for changes right away, then every POLL_MS (PERF-1).
   void requestSync(browser);
@@ -143,6 +147,7 @@ async function togglePause(): Promise<void> {
           {{ t('popupOpenSettings') }}
         </button>
       </div>
+      <HistorySearch v-if="historyOn" :devices="devices" :self-id="state.account.deviceId" />
       <OtherTabs :records="tabs" :devices="devices" :self-id="state.account.deviceId" />
     </template>
   </main>

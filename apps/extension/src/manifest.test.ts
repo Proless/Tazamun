@@ -29,6 +29,10 @@ describe('manifestFor (SRS 2.7, 6.2)', () => {
     expect(csp).not.toMatch(/'unsafe-eval'|'unsafe-inline'|https?:|\*/);
   });
 
+  it.each(BROWSERS)('%s: offers the tz address-bar keyword (UI-5)', (browser) => {
+    expect(manifestFor(browser).omnibox).toEqual({ keyword: 'tz' });
+  });
+
   it.each(BROWSERS)('%s: takes its name and description from _locales (SRS 6.3)', (browser) => {
     const m = manifestFor(browser);
     expect(m.name).toBe('__MSG_extName__');

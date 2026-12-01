@@ -1,9 +1,9 @@
 /**
  * The history module (SRS 3.4, HIS-1…4, ADR-0005, ADR-0016). Each browser publishes one record
  * per page it visited, keyed with the account's ID key from its device ID and the normalized URL,
- * holding only its own visits. The newer version of a record stands, with the latest removal time
- * kept (`merge.mergeHistory`). Other browsers' history is kept in the mirror; Tazamun never writes
- * to the browser's own history (HIS-6): `apply` is empty.
+ * holding only its own visits. The newer version of a record stands, with removed time ranges
+ * united (`merge.mergeHistory`, ADR-0017). Other browsers' history is kept in the mirror; Tazamun never writes
+ * to the browser's own history (HIS-6): `apply` only updates the search index (HIS-12).
  *
  * Each run reads the browser from two cursors (`state.ts`), moved only after the engine committed
  * what they produced (`detectCommitted`):
@@ -46,6 +46,8 @@ import {
   type RemovedUrl,
 } from './removal.ts';
 import { PrivateQueue, isPrivatePageLoad, type UpdatedTab } from './private.ts';
+import { entryFor, entryForData } from './search.ts';
+import { openSearchIndex, type SearchIndex } from './search-index.ts';
 import { initialState, loadState, saveState, type HistoryState } from './state.ts';
 
 /** Visits come in bursts (redirects, a page and its frames); also the pause between import chunks. */
@@ -73,6 +75,8 @@ interface Pending {
   readonly privateVisits: number;
   readonly removals: readonly Removal[];
   readonly removedUrls: readonly RemovedUrl[];
+  /** The changes of the run, for the search index once they're committed. */
+  readonly changes: readonly LocalChange<schema.HistoryData>[];
 }
 
 export class HistoryModule implements SyncModule<schema.HistoryData> {
@@ -88,9 +92,17 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
   readonly #removals: ReturnType<typeof removalQueue>;
   readonly #removedUrls: ReturnType<typeof removedUrlQueue>;
 
-  constructor(browser: WxtBrowser, now: () => number = () => Date.now()) {
+  readonly #openIndex: () => Promise<SearchIndex>;
+  #index: Promise<SearchIndex> | undefined;
+
+  constructor(
+    browser: WxtBrowser,
+    now: () => number = () => Date.now(),
+    openIndex: () => Promise<SearchIndex> = () => openSearchIndex(),
+  ) {
     this.#browser = browser;
     this.#now = now;
+    this.#openIndex = openIndex;
     this.#private = new PrivateQueue(browser);
     this.#removals = removalQueue(browser);
     this.#removedUrls = removedUrlQueue(browser);
@@ -112,8 +124,15 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
     const removedUrls = api === undefined ? [] : await this.#removedUrls.read();
     if (api !== undefined) await this.#applyDeleted(removedUrls, api, ctx, edits, exclusions);
     const removalChanges = edits.changes();
+    await this.#ensureIndex(ctx);
     if (api === undefined) {
-      this.#pending = { state: undefined, privateVisits: 0, removals, removedUrls };
+      this.#pending = {
+        state: undefined,
+        privateVisits: 0,
+        removals,
+        removedUrls,
+        changes: removalChanges,
+      };
       return removalChanges;
     }
 
@@ -154,22 +173,25 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
     const cutoff = retention === 0 ? -1 : this.#now() - retention * history.DAY_MS;
     const current = entries.map((e) => ({ ...e, visits: e.visits.filter((v) => v.time > cutoff) }));
     const captured = await historyChanges(current, { ...ctx, mirror: edits.view() }, exclusions);
+    // A page both removed and visited in this run: the capture merged with the removal already.
+    const byId = new Map(removalChanges.map((c) => [c.id, c]));
+    for (const change of captured) byId.set(change.id, change);
+    const changes = [...byId.values()];
     this.#pending = {
       state: { ...state, captureFrom, import: imported },
       privateVisits,
       removals,
       removedUrls,
+      changes,
     };
-    // A page both removed and visited in this run: the capture merged with the removal already.
-    const byId = new Map(removalChanges.map((c) => [c.id, c]));
-    for (const change of captured) byId.set(change.id, change);
-    return [...byId.values()];
+    return changes;
   }
 
   async detectCommitted(): Promise<void> {
     const pending = this.#pending;
     this.#pending = undefined;
     if (pending === undefined) return;
+    await this.#indexChanges(pending.changes);
     const handled = new Set(pending.removals.map((r) => r.key));
     await this.#removals.remove((r) => handled.has(r.key));
     if (pending.removedUrls.length > 0) {
@@ -197,9 +219,51 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
     return (payload) => history.historyExpiry(payload.data, historyRetentionDays);
   }
 
-  /** HIS-6: synced visits are never written into the browser's history. */
-  apply(_records: SyncRecord<schema.HistoryData>[]): Promise<void> {
-    return Promise.resolve();
+  /**
+   * HIS-6: synced visits are never written into the browser's history. Records that changed
+   * through a pull (or were dropped as expired or unreadable) update the search index (HIS-12).
+   */
+  async apply(records: SyncRecord<schema.HistoryData>[]): Promise<void> {
+    const puts = [];
+    const deletes = [];
+    for (const record of records) {
+      const entry = entryFor(record);
+      if (entry === undefined) deletes.push(record.id);
+      else puts.push(entry);
+    }
+    await (await this.#searchIndex()).update(puts, deletes);
+  }
+
+  /** HIS-12: this browser's own changes, once they're committed. */
+  async #indexChanges(changes: readonly LocalChange<schema.HistoryData>[]): Promise<void> {
+    const puts = [];
+    const deletes = [];
+    for (const change of changes) {
+      const entry = change.deleted === true ? undefined : entryForData(change.id, change.data);
+      if (entry === undefined) deletes.push(change.id);
+      else puts.push(entry);
+    }
+    await (await this.#searchIndex()).update(puts, deletes);
+  }
+
+  /**
+   * HIS-12: build the index from the mirror when it's missing, from an older format, or another
+   * account's (the engine clears its mirror for a new account). Once per account and format.
+   */
+  async #ensureIndex(ctx: DetectContext<schema.HistoryData>): Promise<void> {
+    const index = await this.#searchIndex();
+    if (await index.isCurrent(ctx.accountId)) return;
+    const entries = [];
+    for (const record of await ctx.mirror.all()) {
+      const entry = entryFor(record);
+      if (entry !== undefined) entries.push(entry);
+    }
+    await index.rebuild(ctx.accountId, entries);
+  }
+
+  #searchIndex(): Promise<SearchIndex> {
+    this.#index ??= this.#openIndex();
+    return this.#index;
   }
 
   /**

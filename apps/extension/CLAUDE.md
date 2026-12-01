@@ -79,6 +79,9 @@ Read this before changing anything in `apps/extension`. The repository-wide rule
 - **Never write to the browser's history** (HIS-6): `history.test.ts` makes `deleteUrl`, `deleteRange`, `deleteAll` and `addUrl` throw.
 - The options page's preview and the run use the same `affectedRecords`, so the count the user confirms is what changes.
 - **Each browser publishes only its own visits** (ADR-0016): record ID from `history.historyIdInput(ctx.deviceId, url)`, payload with `deviceId`, built with `merge.withVisits` from this browser's record in the mirror. Other browsers' records for the same page are separate records; never merge their visits into this browser's record. A tombstone in the mirror counts as a removal at its time, as in the merge.
+- **The search index (HIS-12, `search-index.ts`) is its own IndexedDB database**, so the engine's store stays generic. The module writes it: pulled records through `apply` (expired, unreadable and missing records come as tombstones there too), its own changes in `detectCommitted`, and a full rebuild from the mirror when the index is missing, of an older `INDEX_FORMAT`, or another account's. Pages and the background only read it. Bump `INDEX_FORMAT` whenever `entryForData` or the tokens change.
+- **In IndexedDB, keys are cheap and whole entries are not** (Chromium: about 40 µs per entry read; a cursor step about 0.1 ms). Searches count and intersect keys and read few entries; the walk reads keys newest first (`recent`, `[rank, id]`) and fetches only candidates. Don't "simplify" to `getAll` on a common word or a cursor over everything: both were measured at 0.5–3 s on 100,000 entries. Rebuilding 100,000 entries takes about 17 s, once.
+- Prefix ranges end at U+FFFF (`LAST_CHAR`); keep it as `String.fromCharCode(0xffff)`, since a literal in source is invisible and easy to break.
 - `history.search` reports times as fractions of a millisecond; the module floors them (`epochMs` is an integer).
 - WXT's fake browser leaves `history.*` and `permissions.onAdded` unimplemented. Private page loads are simulated with `fakeBrowser.tabs.onUpdated.trigger`; the queue is written asynchronously, so tests wait for it with `vi.waitFor`. `history.test.ts` serves an in-memory history through `search` and `getVisits` and stubs the listeners.
 
@@ -86,6 +89,11 @@ Read this before changing anything in `apps/extension`. The repository-wide rule
 - Turning a module off asks first (PRIV-2): *Turn off and delete* sends a `retire` message; the engine asks the module's `retire()` for the deletions and publishes them even though the module is now skipped. The question is inline, not `window.confirm`, because it has three answers.
 - Revoking another device is possible here because the dashboard comes only in P3. Never offer it for this device; signing out is the way.
 - Renaming updates the server first, then the stored name and the device cache, so the popup's device names pick it up.
+
+### Address-bar keyword (UI-5)
+- `registerOmnibox` runs synchronously at the top of the background, like every listener. Firefox for Android has no `omnibox`; it registers nothing there.
+- Chromium reads suggestion descriptions as XML (`<url>`, `<dim>`, entities); Firefox shows them as plain text. `omniboxSuggestions` escapes only for Chromium (`import.meta.env.FIREFOX`).
+- Enter opens a suggestion's URL or the best match for typed words, and only `http`, `https` and `ftp` URLs, so nothing from the index can open a privileged page.
 
 ### Popup
 - **PERF-1:** while open, the popup sends a `poll` message every 5 s. The background runs it like the alarm (`sync('alarm')`): it respects the backoff, unlike `sync-now`, so an open popup doesn't hammer a server that is down. With TAB-5's 5 s debounce on the other side, a change shows within about 12 s. Keep the interval short only in the popup; the background can't go below the 30 s alarm minimum.
