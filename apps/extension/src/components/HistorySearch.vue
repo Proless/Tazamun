@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// HIS-11: search the history of every browser from the popup, or of one, and since when. Each page
+// HIS-11: search the history of every browser from the popup, or of the one picked (UI-1), and
+// since when. Each page
 // shows once, with the browsers that visited it. Opening a page is an action in this browser;
 // removing it changes only what Tazamun keeps (HIS-8), after a confirmation (rule 6).
 import { onUnmounted, ref, watch } from 'vue';
@@ -18,13 +19,17 @@ import {
   type SinceChoice,
 } from '../modules/history/view.ts';
 import { openTab, type OpenResult } from '../modules/tabs/open.ts';
+import type { BrowserChoice } from '../lib/browser-picker.ts';
 import { displayHost, formatLastSeen } from '../modules/tabs/view.ts';
 
-const props = defineProps<{ devices: schema.Device[] | undefined; selfId: string }>();
+const props = defineProps<{
+  devices: schema.Device[] | undefined;
+  selfId: string;
+  /** UI-1: the browser picked in the popup; `all` searches every browser. */
+  choice: BrowserChoice;
+}>();
 
 const text = ref('');
-/** `all`, or one browser's device ID. */
-const target = ref('all');
 const since = ref<SinceChoice>('any');
 const results = ref<SearchResult[]>([]);
 const confirming = ref<string | undefined>();
@@ -45,7 +50,7 @@ async function run(): Promise<void> {
   const mine = ++generation;
   const now = Date.now();
   const filters: SearchFilters = {
-    ...(target.value === 'all' ? {} : { browsers: [target.value] }),
+    ...(props.choice === 'all' ? {} : { browsers: [props.choice] }),
   };
   const from = sinceFor(since.value, now);
   const found = await searchHistory(
@@ -56,7 +61,7 @@ async function run(): Promise<void> {
   if (mine === generation) results.value = found;
 }
 
-watch([text, target, since], () => {
+watch([text, () => props.choice, since], () => {
   confirming.value = undefined;
   if (timer !== undefined) clearTimeout(timer);
   timer = setTimeout(() => void run(), 150);
@@ -97,13 +102,6 @@ async function remove(result: SearchResult): Promise<void> {
       :aria-label="t('historySearchHeading')"
     />
     <div class="filters">
-      <select v-model="target" :aria-label="t('historyRemoveBrowser')">
-        <option value="all">{{ t('historyRemoveAllBrowsers') }}</option>
-        <option :value="selfId">{{ t('historyThisBrowser') }}</option>
-        <template v-for="d in devices ?? []" :key="d.id">
-          <option v-if="d.id !== selfId" :value="d.id">{{ d.name }}</option>
-        </template>
-      </select>
       <select v-model="since" :aria-label="t('historySince')">
         <option v-for="c in SINCE_CHOICES" :key="c" :value="c">{{ t(SINCE_LABELS[c]) }}</option>
       </select>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// TAB-6: other devices' tabs, grouped by device and window, with device name and last-seen time;
+// TAB-6: the picked browser's tabs (UI-1), or every other browser's, grouped by device and window,
+// with device name and last-seen time;
 // "open now" or "open when last seen" (TAB-11), and the recently closed ones (TAB-10).
 // Click a tab to open it here, or open a whole window. Favicons aren't loaded: fetching them from
 // the sites would be a third-party request (PRIV-4).
@@ -9,17 +10,21 @@ import type { schema } from '@tazamun/core';
 import { t, uiLocale } from '../lib/i18n.ts';
 import { openTab, openWindow, type OpenResult } from '../modules/tabs/open.ts';
 import {
+  browserTabs,
   displayHost,
   formatLastSeen,
   otherDevicesTabs,
   type DeviceTabs,
 } from '../modules/tabs/view.ts';
+import type { BrowserChoice } from '../lib/browser-picker.ts';
 import type { SyncRecord } from '../engine/module.ts';
 
 const props = defineProps<{
   records: SyncRecord<schema.TabsData>[];
   devices: schema.Device[] | undefined;
   selfId: string;
+  /** UI-1: every other browser, or the one picked. */
+  choice: BrowserChoice;
 }>();
 
 const result = ref<OpenResult | undefined>();
@@ -27,7 +32,9 @@ const now = Date.now();
 const locale = uiLocale();
 
 const groups = computed<DeviceTabs[]>(() =>
-  otherDevicesTabs(props.records, props.devices, props.selfId, now),
+  props.choice === 'all'
+    ? otherDevicesTabs(props.records, props.devices, props.selfId, now)
+    : browserTabs(props.records, props.devices, props.choice, now),
 );
 
 function closedLabel(closedAt: number): string {
@@ -46,6 +53,19 @@ async function open(url: string): Promise<void> {
   if (result.value === 'opened') window.close();
 }
 
+/** TAB-6: every open tab of a browser, one new window per window, in their order. */
+async function openBrowser(group: DeviceTabs): Promise<void> {
+  for (const w of group.windows) {
+    result.value = await openWindow(
+      browser,
+      w.tabs.map((tab) => tab.url),
+      navigator.clipboard,
+    );
+    if (result.value !== 'opened') return;
+  }
+  window.close();
+}
+
 async function openAll(w: schema.TabWindow): Promise<void> {
   result.value = await openWindow(
     browser,
@@ -58,17 +78,29 @@ async function openAll(w: schema.TabWindow): Promise<void> {
 
 <template>
   <section class="other-tabs">
-    <h2>{{ t('tabsHeading') }}</h2>
-    <p v-if="groups.length === 0" class="muted hint">{{ t('tabsNone') }}</p>
+    <h2>{{ choice === 'all' ? t('tabsHeading') : t('tabsHeadingOne') }}</h2>
+    <p v-if="groups.length === 0" class="muted hint">
+      {{ choice === 'all' ? t('tabsNone') : t('tabsNoneOne') }}
+    </p>
     <div v-for="group in groups" :key="group.deviceId" class="device">
-      <h3>{{ deviceLabel(group) }}</h3>
-      <p v-if="group.tabCount > 0" class="section muted">
-        {{
-          group.live === false
-            ? t('tabsOpenWhenLastSeen', [String(group.tabCount)])
-            : t('tabsOpenNow', [String(group.tabCount)])
-        }}
-      </p>
+      <h3>{{ group.deviceId === selfId ? t('historyThisBrowser') : deviceLabel(group) }}</h3>
+      <div v-if="group.tabCount > 0" class="window-head">
+        <span class="section muted">
+          {{
+            group.live === false
+              ? t('tabsOpenWhenLastSeen', [String(group.tabCount)])
+              : t('tabsOpenNow', [String(group.tabCount)])
+          }}
+        </span>
+        <button
+          v-if="group.deviceId !== selfId && group.windows.length > 1"
+          type="button"
+          class="link"
+          @click="openBrowser(group)"
+        >
+          {{ t('tabsOpenAllBrowser') }}
+        </button>
+      </div>
       <div v-for="(w, i) in group.windows" :key="i" class="window">
         <div v-if="group.windows.length > 1 || w.tabs.length > 1 || w.private" class="window-head">
           <span class="muted">

@@ -47,7 +47,7 @@ export default defineBackground(() => {
       void sync.sync('alarm').then(sendResponse);
       return true;
     }
-    // ENG-5: opening the popup or "Sync now" pulls immediately. The reply is the new status.
+    // ENG-5: opening the popup or "Update now" pulls immediately. The reply is the new status.
     // sendResponse plus `return true` works in Chrome and Firefox; a returned promise only in
     // Firefox (WXT uses the plain chrome API on Chromium, without a polyfill).
     void sync.sync('ui').then(sendResponse);

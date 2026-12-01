@@ -169,7 +169,7 @@ export class SyncEngine {
 
     const meta = await store.getMeta();
     const now = this.#deps.now();
-    // Backing off: automatic triggers wait; opening the UI or "Sync now" goes through (ENG-5).
+    // Backing off: automatic triggers wait; opening the UI or "Update now" goes through (ENG-5).
     if (
       meta.retry !== undefined &&
       meta.retry.notBefore > now &&

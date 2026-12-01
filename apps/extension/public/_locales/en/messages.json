@@ -8,7 +8,7 @@
     "description": "Extension name, shown in the browser and in stores."
   },
   "extDescription": {
-    "message": "Sync tabs, history, bookmarks and extensions across Chrome, Edge and Firefox. End-to-end encrypted, self-hostable.",
+    "message": "All your browsers in one place: tabs, history, bookmarks and extensions of Chrome, Edge and Firefox. Encrypted, self-hostable.",
     "description": "Extension description, shown in the browser and in stores. At most 132 characters (Chrome Web Store)."
   },
   "popupTitle": {
@@ -74,7 +74,7 @@
     "description": "Button: sign this device out. Local data stays."
   },
   "optionsSignOutHelp": {
-    "message": "Signing out stops syncing on this browser. Your data on this browser and on the server stays.",
+    "message": "Signing out stops this browser from publishing and updating. Your data on this browser and on the server stays.",
     "description": "Explanation next to the sign-out button."
   },
   "optionsSignedOut": {
@@ -82,7 +82,7 @@
     "description": "Options page text after the user signed out."
   },
   "optionsRevoked": {
-    "message": "This browser was signed out from another device: it was removed from your account, or the passphrase was changed. It stopped syncing; your local data is still here.",
+    "message": "This browser was signed out from another device: it was removed from your account, or the passphrase was changed. It stopped updating; your local data is still here.",
     "description": "Options page text after the device was revoked elsewhere."
   },
   "optionsSignInAgain": {
@@ -132,7 +132,7 @@
     "description": "Title of the page that opens after installing."
   },
   "onboardingLead": {
-    "message": "Tazamun keeps your tabs, history, bookmarks and extension list in sync across Chrome, Edge and Firefox. Everything is encrypted on your devices before it leaves them; the server only ever sees ciphertext.",
+    "message": "Tazamun shows the tabs, history, bookmarks and extension list of all your browsers in one place, across Chrome, Edge and Firefox. Everything is encrypted on your devices before it leaves them; the server only ever sees ciphertext.",
     "description": "First paragraph on the welcome page."
   },
   "onboardingCreate": {
@@ -216,7 +216,7 @@
     "description": "Hint under the device name field."
   },
   "modulesHeading": {
-    "message": "What to sync",
+    "message": "What this browser shares",
     "description": "Heading of the module choice."
   },
   "moduleTabs": {
@@ -232,7 +232,7 @@
     "description": "Module name: history."
   },
   "moduleHistoryHelp": {
-    "message": "Sync the pages you visit with your other browsers. Turning it on asks for access to this browser's history. Searching synced history comes in a later version.",
+    "message": "Share the pages you visit with your other browsers, and search the history of all of them. Turning it on asks for access to this browser’s history; Tazamun only reads it.",
     "description": "Module description: history."
   },
   "privateWindowsHistory": {
@@ -240,7 +240,7 @@
     "description": "Switch: record pages visited in private or incognito windows in synced history."
   },
   "privateWindowsHistoryHelp": {
-    "message": "Browsers keep no history of private windows. With this on, Tazamun records the pages you open there and syncs them, marked as private, until you turn it off.",
+    "message": "Browsers keep no history of private windows. With this on, Tazamun records the pages you open there and shares them, marked as private, until you turn it off.",
     "description": "Help for the switch that includes private windows in history."
   },
   "historyImportDays": {
@@ -258,7 +258,7 @@
     }
   },
   "historyRetention": {
-    "message": "Keep synced history for",
+    "message": "Keep history in Tazamun for",
     "description": "Label of the choice how long synced history is kept after a page's last visit; followed by a number of days or Forever."
   },
   "historyRetentionForever": {
@@ -266,7 +266,7 @@
     "description": "Choice: keep synced history without an expiry."
   },
   "historyRetentionHelp": {
-    "message": "Pages not visited for this long are removed from Tazamun, never from your browsers. Pages this browser syncs get this setting, so use the same one on all your browsers.",
+    "message": "Pages not visited for this long are removed from Tazamun, never from your browsers. Pages this browser shares get this setting, so use the same one on all your browsers.",
     "description": "Help for the history retention choice."
   },
   "historyPermissionDenied": {
@@ -288,7 +288,7 @@
     }
   },
   "historyImported": {
-    "message": "History imported ($COUNT$ entries). New visits sync as you browse.",
+    "message": "History imported ($COUNT$ entries). New visits are shared as you browse.",
     "description": "Shown when the first history import is finished.",
     "placeholders": {
       "count": {
@@ -342,7 +342,7 @@
     "description": "Strength estimate."
   },
   "passphraseAcknowledge": {
-    "message": "I understand that if I lose both my passphrase and my recovery key, my synced data is lost. Nobody can reset them.",
+    "message": "I understand that if I lose both my passphrase and my recovery key, my data in Tazamun is lost. Nobody can reset them.",
     "description": "Checkbox the user must tick before creating the account (ACC-4)."
   },
   "inviteLabel": {
@@ -454,7 +454,7 @@
     "description": "Error: anything else."
   },
   "statusIdle": {
-    "message": "Synced at $TIME$.",
+    "message": "Up to date at $TIME$.",
     "description": "Status line after a successful sync.",
     "placeholders": {
       "time": {
@@ -464,15 +464,15 @@
     }
   },
   "statusIdleNever": {
-    "message": "Connected. Waiting for the first sync.",
+    "message": "Connected. Waiting for the first update.",
     "description": "Status line before the first sync completed."
   },
   "statusSyncing": {
-    "message": "Syncing…",
+    "message": "Updating…",
     "description": "Status line while syncing."
   },
   "statusPaused": {
-    "message": "Sync is paused on this browser.",
+    "message": "Paused on this browser.",
     "description": "Status line when paused (ENG-12)."
   },
   "statusOffline": {
@@ -480,7 +480,7 @@
     "description": "Status line when the server is unreachable."
   },
   "statusError": {
-    "message": "Sync ran into a problem and will retry automatically.",
+    "message": "Updating ran into a problem and will retry automatically.",
     "description": "Status line for a server error."
   },
   "statusQuota": {
@@ -506,15 +506,15 @@
     }
   },
   "syncNow": {
-    "message": "Sync now",
+    "message": "Update now",
     "description": "Button: sync immediately."
   },
   "syncPause": {
-    "message": "Pause sync",
+    "message": "Pause",
     "description": "Button: pause all sync on this browser (ENG-12)."
   },
   "syncResume": {
-    "message": "Resume sync",
+    "message": "Resume",
     "description": "Button: resume sync."
   },
   "tabsHeading": {
@@ -570,7 +570,7 @@
     "description": "Shown when opening failed and copying failed too."
   },
   "onboardingReplaceNote": {
-    "message": "This browser profile is connected to an account on $SERVER$. Creating an account, or connecting to a different one, replaces it here: that account's synced data on this browser is removed (it stays on the server). To use both accounts, install Tazamun in a separate browser profile.",
+    "message": "This browser profile is connected to an account on $SERVER$. Creating an account, or connecting to a different one, replaces it here: that account’s data on this browser is removed (it stays on the server). To use both accounts, install Tazamun in a separate browser profile.",
     "description": "Welcome page note when this browser profile already has an account (ACC-12).",
     "placeholders": {
       "server": {
@@ -600,11 +600,11 @@
     "description": "Button: cancel."
   },
   "optionsSync": {
-    "message": "Sync",
+    "message": "Status",
     "description": "Options section heading."
   },
   "moduleOffQuestion": {
-    "message": "Turn off tabs sync on this browser. Also delete this browser's tabs from the server, so your other browsers no longer show them?",
+    "message": "Stop sharing tabs from this browser. Also delete this browser’s tabs from the server, so your other browsers no longer show them?",
     "description": "Asked when turning off the tabs module (PRIV-2)."
   },
   "moduleOffDelete": {
@@ -616,7 +616,7 @@
     "description": "Button: turn the module off and keep the data on the server."
   },
   "exclusionsHeading": {
-    "message": "Sites that never sync",
+    "message": "Sites that are never shared",
     "description": "Options section heading (PRIV-3)."
   },
   "exclusionsHelp": {
@@ -650,7 +650,7 @@
     "description": "Button: revoke that device (ACC-8)."
   },
   "devicesRevokeConfirm": {
-    "message": "Remove “$DEVICE$” from your account? It stops syncing at once and has to sign in again with the passphrase.",
+    "message": "Remove “$DEVICE$” from your account? It stops at once and has to sign in again with the passphrase.",
     "description": "Confirmation before revoking a device.",
     "placeholders": {
       "device": {
@@ -728,7 +728,7 @@
     "description": "Date line of the recovery key document."
   },
   "recoveryDocKeepSafe": {
-    "message": "Keep this key as safe as your passphrase: with your username it opens your account. Anyone who finds it can read your synced data.",
+    "message": "Keep this key as safe as your passphrase: with your username it opens your account. Anyone who finds it can read your data in Tazamun.",
     "description": "Warning in the recovery key document."
   },
   "recoveryDocHowTo": {
@@ -820,11 +820,11 @@
     "description": "Options: checkbox under the tabs module to also publish tabs of private or incognito windows on this browser."
   },
   "privateWindowsHelp": {
-    "message": "Off by default. When on, tabs in private windows of this browser are synced too, marked as private. Your other browsers can see them.",
+    "message": "Off by default. When on, tabs in private windows of this browser are shared too, marked as private. Your other browsers can see them.",
     "description": "Options: help below the private windows checkbox."
   },
   "privateWindowsNotAllowed": {
-    "message": "Your browser doesn’t let Tazamun into private windows yet, so none are synced. Chrome and Edge: open the extensions page, choose Details under Tazamun, and turn on “Allow in Incognito” (Edge: “Allow in InPrivate”). Firefox: open Add-ons and themes, choose Tazamun, and set “Run in Private Windows” to Allow.",
+    "message": "Your browser doesn’t let Tazamun into private windows yet, so none are shared. Chrome and Edge: open the extensions page, choose Details under Tazamun, and turn on “Allow in Incognito” (Edge: “Allow in InPrivate”). Firefox: open Add-ons and themes, choose Tazamun, and set “Run in Private Windows” to Allow.",
     "description": "Options: shown when private windows are switched on but the browser doesn’t allow the extension in them."
   },
   "tabsOpenNow": {
@@ -1026,5 +1026,25 @@
   "historyRemovePageConfirm": {
     "message": "Remove this page from Tazamun for the browsers shown? Their own history isn’t changed. This can’t be undone.",
     "description": "HIS-8: confirmation before removing one page."
+  },
+  "pickerLabel": {
+    "message": "Browser",
+    "description": "UI-1: label of the row of browsers in the popup."
+  },
+  "pickerAll": {
+    "message": "All browsers",
+    "description": "UI-1: shows every browser's tabs and history."
+  },
+  "tabsHeadingOne": {
+    "message": "Tabs",
+    "description": "TAB-6: heading of one picked browser's tabs."
+  },
+  "tabsNoneOne": {
+    "message": "No tabs from this browser.",
+    "description": "TAB-6: the picked browser published no tabs."
+  },
+  "tabsOpenAllBrowser": {
+    "message": "Open all",
+    "description": "TAB-6: opens every open tab of that browser here, one window per window."
   }
 }

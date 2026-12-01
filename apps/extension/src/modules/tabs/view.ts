@@ -36,10 +36,32 @@ export function otherDevicesTabs(
   selfId: string,
   now: number,
 ): DeviceTabs[] {
+  return devicesTabs(records, devices, now, (id) => id !== selfId);
+}
+
+/**
+ * UI-1: one browser's tabs, the one picked in the popup (this browser too: its recently closed
+ * tabs are worth seeing). Empty when it has none.
+ */
+export function browserTabs(
+  records: readonly SyncRecord<schema.TabsData>[],
+  devices: readonly schema.Device[] | undefined,
+  deviceId: string,
+  now: number,
+): DeviceTabs[] {
+  return devicesTabs(records, devices, now, (id) => id === deviceId);
+}
+
+function devicesTabs(
+  records: readonly SyncRecord<schema.TabsData>[],
+  devices: readonly schema.Device[] | undefined,
+  now: number,
+  include: (deviceId: string) => boolean,
+): DeviceTabs[] {
   const byId = new Map(devices?.map((d) => [d.id, d]));
   const result: DeviceTabs[] = [];
   for (const record of records) {
-    if (record.id === selfId || record.payload.deleted) continue;
+    if (!include(record.id) || record.payload.deleted) continue;
     const device = byId.get(record.id);
     if (devices !== undefined && device === undefined) continue;
     const windows = record.payload.data.windows.filter((w) => w.tabs.length > 0);
