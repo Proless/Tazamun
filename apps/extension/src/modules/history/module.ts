@@ -14,6 +14,10 @@
  *   visit per page at its last visit time. While it isn't done, the module asks for another run;
  *   the debounce between runs keeps the browser responsive (PERF-3).
  *
+ * Removals (HIS-8, HIS-10, ADR-0017, `removal.ts`): the user's removals and the pages this browser
+ * deleted from its own history are applied to the records first; the capture then merges with the
+ * result. They only change what Tazamun keeps: the browser's own history is never written.
+ *
  * Private windows (HIS-5, PRIV-1): browsers don't record them in their history. Only when the user
  * turned on *Include private windows* for history, page loads in private windows are queued from
  * `tabs.onUpdated` in memory (`private.ts`) and published with `private: true`; otherwise they never
@@ -22,9 +26,25 @@
 import type { WxtBrowser } from 'wxt/browser';
 import { history, merge, schema } from '@tazamun/core';
 import { getSettings } from '../../account/store.ts';
-import type { DetectContext, LocalChange, SyncModule, SyncRecord } from '../../engine/module.ts';
-import { parseExclusions } from '../../lib/exclusions.ts';
+import type {
+  DetectContext,
+  LocalChange,
+  MirrorView,
+  SyncModule,
+  SyncRecord,
+} from '../../engine/module.ts';
+import { isSyncableUrl, parseExclusions, type Exclusion } from '../../lib/exclusions.ts';
 import { IMPORTED_TRANSITION, historyChanges, type BrowserVisits } from './changes.ts';
+import {
+  REMOVALS_KEY,
+  affectedRecords,
+  applyRemoval,
+  markClearedAll,
+  removalQueue,
+  removedUrlQueue,
+  type Removal,
+  type RemovedUrl,
+} from './removal.ts';
 import { PrivateQueue, isPrivatePageLoad, type UpdatedTab } from './private.ts';
 import { initialState, loadState, saveState, type HistoryState } from './state.ts';
 
@@ -35,7 +55,25 @@ export const IMPORT_CHUNK = 1_000;
 /** HIS-4: pages per capture run; far more than anyone visits between two runs. */
 export const CAPTURE_MAX_RESULTS = 10_000;
 
-type HistoryApi = Pick<NonNullable<WxtBrowser['history']>, 'search' | 'getVisits' | 'onVisited'>;
+/**
+ * HIS-10: a page deleted from the browser's history counts only if this browser visited it this
+ * recently. Browsers also delete old pages on their own (expiry), and Chromium reports those to
+ * extensions like any deletion; they must stay in Tazamun, which has its own retention (HIS-7).
+ */
+export const REMOVAL_RECENT_DAYS = 30;
+
+type HistoryApi = Pick<
+  NonNullable<WxtBrowser['history']>,
+  'search' | 'getVisits' | 'onVisited' | 'onVisitRemoved'
+>;
+
+interface Pending {
+  /** Undefined when the run had no history API, so it read nothing from the browser. */
+  readonly state: HistoryState | undefined;
+  readonly privateVisits: number;
+  readonly removals: readonly Removal[];
+  readonly removedUrls: readonly RemovedUrl[];
+}
 
 export class HistoryModule implements SyncModule<schema.HistoryData> {
   readonly collection = schema.COLLECTIONS.history;
@@ -44,24 +82,41 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
   readonly #now: () => number;
   #notify: (() => void) | undefined;
   #listening = false;
-  /** The cursors after the last detect, saved once the engine committed its changes. */
-  #pending: { state: HistoryState; privateVisits: number } | undefined;
+  /** The cursors and queue entries of the last detect, settled once the engine committed. */
+  #pending: Pending | undefined;
   readonly #private: PrivateQueue;
+  readonly #removals: ReturnType<typeof removalQueue>;
+  readonly #removedUrls: ReturnType<typeof removedUrlQueue>;
 
   constructor(browser: WxtBrowser, now: () => number = () => Date.now()) {
     this.#browser = browser;
     this.#now = now;
     this.#private = new PrivateQueue(browser);
+    this.#removals = removalQueue(browser);
+    this.#removedUrls = removedUrlQueue(browser);
   }
 
   async detectLocalChanges(
     ctx: DetectContext<schema.HistoryData>,
   ): Promise<LocalChange<schema.HistoryData>[]> {
     this.#pending = undefined;
+    const settings = await getSettings(this.#browser);
+    const exclusions = parseExclusions(settings.exclusions);
     // Without the optional permission (or on Firefox for Android) there is no history API.
     const api = this.#api();
-    if (api === undefined) return [];
-    const settings = await getSettings(this.#browser);
+
+    // HIS-8, HIS-10: removals first; the capture below merges with their result.
+    const edits = new Edits(ctx.mirror);
+    const removals = await this.#removals.read();
+    await this.#applyRemovals(removals, ctx, edits);
+    const removedUrls = api === undefined ? [] : await this.#removedUrls.read();
+    if (api !== undefined) await this.#applyDeleted(removedUrls, api, ctx, edits, exclusions);
+    const removalChanges = edits.changes();
+    if (api === undefined) {
+      this.#pending = { state: undefined, privateVisits: 0, removals, removedUrls };
+      return removalChanges;
+    }
+
     const scope = { accountId: ctx.accountId, deviceId: ctx.deviceId };
     const retention = settings.historyRetentionDays;
     // HIS-7: no point importing what would expire at once.
@@ -98,16 +153,31 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
     // HIS-7: visits already past retention are never published.
     const cutoff = retention === 0 ? -1 : this.#now() - retention * history.DAY_MS;
     const current = entries.map((e) => ({ ...e, visits: e.visits.filter((v) => v.time > cutoff) }));
-    const changes = await historyChanges(current, ctx, parseExclusions(settings.exclusions));
-    this.#pending = { state: { ...state, captureFrom, import: imported }, privateVisits };
-    return changes;
+    const captured = await historyChanges(current, { ...ctx, mirror: edits.view() }, exclusions);
+    this.#pending = {
+      state: { ...state, captureFrom, import: imported },
+      privateVisits,
+      removals,
+      removedUrls,
+    };
+    // A page both removed and visited in this run: the capture merged with the removal already.
+    const byId = new Map(removalChanges.map((c) => [c.id, c]));
+    for (const change of captured) byId.set(change.id, change);
+    return [...byId.values()];
   }
 
   async detectCommitted(): Promise<void> {
     const pending = this.#pending;
     this.#pending = undefined;
     if (pending === undefined) return;
+    const handled = new Set(pending.removals.map((r) => r.key));
+    await this.#removals.remove((r) => handled.has(r.key));
+    if (pending.removedUrls.length > 0) {
+      const urls = new Set(pending.removedUrls.map((r) => `${String(r.at)} ${r.url}`));
+      await this.#removedUrls.remove((r) => urls.has(`${String(r.at)} ${r.url}`));
+    }
     const { state } = pending;
+    if (state === undefined) return;
     await saveState(this.#browser, state);
     await this.#private.consume(pending.privateVisits);
     // HIS-3: the next chunk after the debounce, not in this run, so the browser stays responsive.
@@ -121,7 +191,7 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
     return merge.mergeHistory(local, remote);
   }
 
-  /** HIS-7: a record expires `historyRetentionDays` after its latest visit or deletion. */
+  /** HIS-7: a record expires `historyRetentionDays` after its latest visit or removal. */
   async expiry(): Promise<(payload: schema.LivePayload<schema.HistoryData>) => number | undefined> {
     const { historyRetentionDays } = await getSettings(this.#browser);
     return (payload) => history.historyExpiry(payload.data, historyRetentionDays);
@@ -142,6 +212,10 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
     // HIS-5: private windows aren't in the browser's history; their page loads come from tabs.
     this.#browser.tabs.onUpdated.addListener((_id, change, tab) => {
       if (isPrivatePageLoad(change, tab)) void this.#queuePrivate(tab, notify);
+    });
+    // HIS-8: a page asked for a removal; apply it soon.
+    this.#browser.storage.onChanged.addListener((changes, area) => {
+      if (area === 'local' && REMOVALS_KEY in changes) notify();
     });
     // WXT's fake browser has no `permissions` API (apps/extension/CLAUDE.md).
     const permissions = (this.#browser as { permissions?: Partial<WxtBrowser['permissions']> })
@@ -171,7 +245,76 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
     api.onVisited.addListener(() => {
       notify();
     });
+    // HIS-10: only queued here; the run decides what it means (rule 4).
+    api.onVisitRemoved.addListener((removed) => {
+      void this.#onDeleted(removed, notify);
+    });
     this.#listening = true;
+  }
+
+  async #onDeleted(
+    removed: { allHistory: boolean; urls?: string[] | undefined },
+    notify: () => void,
+  ): Promise<void> {
+    const settings = await getSettings(this.#browser);
+    if (!settings.modules.history) return;
+    const at = this.#now();
+    // HIS-10: clearing all history removes nothing from Tazamun by itself; the user is asked.
+    if (removed.allHistory) {
+      await markClearedAll(this.#browser, at);
+      return;
+    }
+    const urls = removed.urls ?? [];
+    if (urls.length === 0) return;
+    await this.#removedUrls.add(urls.map((url) => ({ url, at })));
+    notify();
+  }
+
+  /** HIS-8: the user's removals, over every record in the mirror. */
+  async #applyRemovals(
+    removals: readonly Removal[],
+    ctx: DetectContext<schema.HistoryData>,
+    edits: Edits,
+  ): Promise<void> {
+    if (removals.length === 0) return;
+    const records = await edits.all();
+    for (const removal of removals) {
+      for (const { id, payload } of affectedRecords(records, removal, ctx.deviceId)) {
+        if (payload.deleted) continue;
+        edits.set(id, applyRemoval(payload.data, removal));
+      }
+    }
+  }
+
+  /**
+   * HIS-10: a page deleted from this browser's own history leaves this browser's history in
+   * Tazamun too: its own record, up to the deletion. Other browsers' records stay.
+   */
+  async #applyDeleted(
+    deleted: readonly RemovedUrl[],
+    api: HistoryApi,
+    ctx: DetectContext<schema.HistoryData>,
+    edits: Edits,
+    exclusions: readonly Exclusion[],
+  ): Promise<void> {
+    const recent = this.#now() - REMOVAL_RECENT_DAYS * history.DAY_MS;
+    for (const { url, at } of deleted) {
+      if (!isSyncableUrl(url, exclusions)) continue;
+      let normalized: string;
+      try {
+        normalized = history.normalizeHistoryUrl(url);
+      } catch {
+        continue;
+      }
+      // Rule 4: the event says "look again". Still in the browser's history: nothing to do.
+      if ((await api.getVisits({ url })).length > 0) continue;
+      const id = await ctx.keyedId(history.historyIdInput(ctx.deviceId, normalized));
+      const data = await edits.get(id);
+      if (data === undefined || data.visits.length === 0) continue;
+      // Not visited here lately: likely the browser expiring old history, not the user.
+      if (!data.visits.some((v) => v.time >= recent)) continue;
+      edits.set(id, merge.removeHistory(data, { from: 0, to: at }));
+    }
   }
 
   #api(): HistoryApi | undefined {
@@ -233,5 +376,59 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
       return { ...window, end: window.start, entries, done: true };
     }
     return { ...window, end: next, entries, done: false };
+  }
+}
+
+/**
+ * The records as this run changed them so far: removals first, then the capture merges with the
+ * result through `view()`.
+ */
+class Edits {
+  readonly #mirror: MirrorView<schema.HistoryData>;
+  readonly #changed = new Map<string, schema.HistoryData>();
+
+  constructor(mirror: MirrorView<schema.HistoryData>) {
+    this.#mirror = mirror;
+  }
+
+  /** A live record's data as edited so far, or undefined. */
+  async get(id: string): Promise<schema.HistoryData | undefined> {
+    const edited = this.#changed.get(id);
+    if (edited !== undefined) return edited;
+    const payload = (await this.#mirror.get(id))?.payload;
+    return payload === undefined || payload.deleted ? undefined : payload.data;
+  }
+
+  /** Every record, with this run's edits on top. */
+  async all(): Promise<SyncRecord<schema.HistoryData>[]> {
+    return (await this.#mirror.all()).map((record) => this.#overlay(record));
+  }
+
+  set(id: string, data: schema.HistoryData): void {
+    this.#changed.set(id, data);
+  }
+
+  changes(): LocalChange<schema.HistoryData>[] {
+    return [...this.#changed].map(([id, data]) => ({ id, data }));
+  }
+
+  /** The mirror with this run's edits on top. */
+  view(): MirrorView<schema.HistoryData> {
+    return {
+      get: async (id) => {
+        const record = await this.#mirror.get(id);
+        return record === undefined ? undefined : this.#overlay(record);
+      },
+      all: () => this.all(),
+    };
+  }
+
+  #overlay(record: SyncRecord<schema.HistoryData>): SyncRecord<schema.HistoryData> {
+    const edited = this.#changed.get(record.id);
+    if (edited === undefined) return record;
+    return {
+      id: record.id,
+      payload: { v: 2, deleted: false, hlc: record.payload.hlc, data: edited },
+    };
   }
 }

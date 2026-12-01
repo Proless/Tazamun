@@ -588,12 +588,12 @@ describe('record expiry (HIS-7)', () => {
     return module;
   }
 
-  const page = (deviceId: string, time: number, clearedAt?: number): History => ({
+  const page = (deviceId: string, time: number, removedTo?: number): History => ({
     deviceId,
     url: 'https://example.org/',
     title: '',
     visits: [{ time, transition: 'link' }],
-    ...(clearedAt === undefined ? {} : { clearedAt }),
+    ...(removedTo === undefined ? {} : { removed: [{ from: 0, to: removedTo }] }),
   });
   const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
@@ -609,7 +609,7 @@ describe('record expiry (HIS-7)', () => {
     await a.engine.sync('local-change');
     expect(server.collection('history').get('page')?.expiresAt).toBe(iso(t - 2 * DAY + 30 * DAY));
 
-    // B writes a newer version without A's removal time; A merges, keeps the removal time
+    // B writes a newer version without A's removal; A merges, keeps the removal
     // (HIS-8) and pushes the result back with its expiry (ENG-8). Without the hook the push-back
     // would drop the expiry.
     modB.next = [{ id: 'page', data: page('dev_B', t - DAY) }];
@@ -619,7 +619,9 @@ describe('record expiry (HIS-7)', () => {
     expect(stored?.expiresAt).toBe(iso(t - DAY + 30 * DAY));
     const merged = (await a.store.getMirror('history', 'page'))?.payload as
       schema.Payload<History> | undefined;
-    expect(merged?.deleted === false && merged.data.clearedAt).toBe(t - 3 * DAY);
+    expect(merged?.deleted === false && merged.data.removed).toEqual([
+      { from: 0, to: t - 3 * DAY },
+    ]);
   });
 
   it('removes expired records from the mirror once a day, without pushing anything', async () => {

@@ -5,6 +5,8 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { browser } from 'wxt/browser';
 import type { schema } from '@tazamun/core';
+import HistoryCleared from './HistoryCleared.vue';
+import HistoryRemoval from './HistoryRemoval.vue';
 import RecoveryKey from './RecoveryKey.vue';
 import { loadDevices } from '../account/devices.ts';
 import { getSettings, setRememberKey, type StoredAccount } from '../account/store.ts';
@@ -480,6 +482,8 @@ async function revoke(device: schema.Device): Promise<void> {
     <p v-if="historyProgressText" role="status" class="muted hint nested">
       {{ historyProgressText }}
     </p>
+    <HistoryCleared />
+    <HistoryRemoval v-if="historyOn" :devices="devices" :self-id="props.account.deviceId" />
     <p class="muted hint">{{ t('modulesLater') }}</p>
   </section>
 

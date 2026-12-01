@@ -3,12 +3,12 @@ import { describe, expect, it } from 'vitest';
 import type { HistoryData } from '../schema/index.ts';
 import { DAY_MS, historyExpiry } from './retention.ts';
 
-const data = (times: number[], clearedAt?: number): HistoryData => ({
+const data = (times: number[], removedTo?: number): HistoryData => ({
   deviceId: 'dev_A',
   url: 'https://example.org/',
   title: '',
   visits: times.map((time) => ({ time, transition: 'link' })),
-  ...(clearedAt === undefined ? {} : { clearedAt }),
+  ...(removedTo === undefined ? {} : { removed: [{ from: 0, to: removedTo }] }),
 });
 
 describe('historyExpiry (HIS-7)', () => {

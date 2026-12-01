@@ -1,6 +1,6 @@
 # 0016. Browser-centric view: each browser owns its data, changes are explicit, no automatic sync
 
-- Status: Accepted
+- Status: Accepted; removals as time ranges since [0017](0017-history-removal-ranges.md)
 - Date: 2026-12-01
 
 ## Context

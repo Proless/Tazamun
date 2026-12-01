@@ -16,6 +16,22 @@ import { browserUrl, deviceId, epochMs } from '../primitives.ts';
 /** HIS-2: only the most recent visits are kept per browser and page. */
 export const MAX_VISITS = 50;
 
+/**
+ * A bound on a record's removed ranges, so a payload can't grow without limit. Overlapping and
+ * touching ranges are joined (`merge.mergeHistory`), so only removals at separate times count.
+ */
+export const MAX_REMOVED_RANGES = 500;
+
+/**
+ * HIS-8 (ADR-0017): visits from `from` to `to`, both included, were removed from Tazamun. The
+ * merge rebuilds ranges as plain `{from, to}` when it joins them, so a new field on a range would
+ * be lost by older clients' merges: adding one needs a version bump.
+ */
+export const removedRange = z
+  .looseObject({ from: epochMs, to: epochMs })
+  .refine((r) => r.from <= r.to, { error: 'from must not be after to' });
+export type RemovedRange = z.infer<typeof removedRange>;
+
 /** One visit by the owning browser. */
 export const visit = z.looseObject({
   time: epochMs,
@@ -39,11 +55,12 @@ export const historyData = z.looseObject({
   /** The owner's newest visits, newest first (`merge.withVisits` keeps them sorted and capped). */
   visits: z.array(visit).max(MAX_VISITS),
   /**
-   * HIS-8: the page was removed from Tazamun at this time, by the owner or by any other browser
-   * or the dashboard. Visits at or before it are dropped, whichever version of the record stands;
-   * later ones bring the page back. A live record with no visits is a removed page.
+   * HIS-8 (ADR-0017): time ranges removed from Tazamun, by the owner or by any other browser or
+   * the dashboard, sorted and not overlapping. Visits in them are dropped, whichever version of
+   * the record stands; later visits bring the page back. Removing a whole page is the range from
+   * 0 to the time of removal. A live record with no visits is a removed page.
    */
-  clearedAt: epochMs.optional(),
+  removed: z.array(removedRange).max(MAX_REMOVED_RANGES).optional(),
 });
 export type HistoryData = z.infer<typeof historyData>;
 
