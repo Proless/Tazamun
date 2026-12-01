@@ -1,6 +1,6 @@
 # 0001. One product: a generic engine with pluggable data-type modules
 
-- Status: Accepted
+- Status: Accepted; `apply` no longer writes to the browser since [0016](0016-browser-centric-view.md)
 - Date: 2026-11-24
 
 ## Context

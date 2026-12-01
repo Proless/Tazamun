@@ -1,6 +1,6 @@
 # 0003. Sync protocol: encrypted records, server sequence numbers, merging on the client
 
-- Status: Accepted
+- Status: Accepted; merge strategies narrowed by [0016](0016-browser-centric-view.md) to owned records
 - Date: 2026-11-24
 
 ## Context

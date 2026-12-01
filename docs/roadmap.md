@@ -45,16 +45,18 @@ Rough estimates assume one developer working evenings. Each phase ends with **ex
 - [ ] Tabs without `windows`: one window from `tabs.query`, `tabs` events only, open a window's tabs one by one (MOB-3, MOB-4).
 - [ ] Popup, options page and onboarding at 360 px and by touch (MOB-7). Kill and resume on Android loses nothing (MOB-9).
 - [x] History record IDs via HMAC of the normalized URL (HIS-1). Write the **URL normalization** rules down and test them. *(Format v1, [ADR-0013](adr/0013-history-url-normalization.md); `history` module in `packages/core`.)*
-- [x] Payload with capped visits and union merge, with property tests (HIS-2). *(`merge.mergeHistory`; deletions as a `clearedAt` watermark, [ADR-0014](adr/0014-history-merge-and-deletion-watermark.md).)*
+- [x] Payload with capped visits and union merge, with property tests (HIS-2). *(`merge.mergeHistory`; deletions as a `clearedAt` watermark, [ADR-0014](adr/0014-history-merge-and-deletion-watermark.md). Superseded by the next item.)*
+- [ ] **Per-browser history records** ([ADR-0016](adr/0016-browser-centric-view.md)): record ID from device ID and normalized URL, payload with this browser's visits, newest version wins with the latest `clearedAt` kept (HIS-1, HIS-2, HIS-8). Property tests for the merge.
 - [x] Chunked first import with progress UI; `onVisited` capture (HIS-3, HIS-4, PERF-3). *(`src/modules/history/`; PERF-3 at 50,000 entries still to be measured in a real browser.)*
 - [x] Filters for exclusions and schemes, and private windows only when the user turns that on (HIS-5, PRIV-1, PRIV-3). *(Private visits from tab events, memory-only queue, `private: true` on the visit.)*
 - [x] Retention and `expiresAt` (HIS-7). *(`history.historyExpiry`; the engine's generic `expiry` hook and daily sweep.)*
-- [ ] Tombstones; native deletions as Tazamun deletions; *Delete from my browsers' history* as an explicit choice per deletion (off by default); the "clear all" prompt (HIS-8…10, [ADR-0015](adr/0015-central-view-explicit-changes.md)).
-- [ ] Local IndexedDB index and search; popup search; `tz` address-bar keyword (HIS-11, HIS-12, UI-5).
+- [ ] Removing history: pages or a time range removed from Tazamun for one browser or all; a page deleted in a browser's own history (visited in the last 30 days) leaves that browser's history in Tazamun; the "clear all" question (HIS-8, HIS-10, [ADR-0016](adr/0016-browser-centric-view.md)). Tazamun never writes to a browser's history (HIS-6).
+- [ ] Local IndexedDB index and search, one browser or all browsers grouped by page; popup search; `tz` address-bar keyword (HIS-11, HIS-12, UI-5).
+- [ ] Popup **browser picker** and the new wording (*Update now*, "published"): the chosen browser's tabs, with *open all*; history for one browser or all (UI-1, TAB-6, [ADR-0016](adr/0016-browser-centric-view.md)).
 - [ ] Read-only history on Firefox for Android: pull, index and search other browsers' history (MOB-5).
 - [ ] Manual Android release checklist written down (MOB-10).
 
-**Exit:** searching history from any browser finds pages visited in the others, **including from Firefox for Android**. 100k entries search within 200 ms. Clearing a browser's history doesn't wipe synced history. A week of daily use with a phone: its tabs show on the desktops and theirs on it. **You uninstall your current history tool, if any.**
+**Exit:** searching history from any browser finds pages visited in the others, **including from Firefox for Android**. 100k entries search within 200 ms. Clearing a browser's history doesn't remove anything from Tazamun unless the user chooses so, and pages the browser expires stay in Tazamun. A week of daily use with a phone: its tabs show on the desktops and theirs on it. **You uninstall your current history tool, if any.**
 
 ## P3: Dashboard, "the one place" (3–4 weeks)
 
@@ -67,7 +69,7 @@ Rough estimates assume one developer working evenings. Each phase ends with **ex
 
 ## P4: Bookmarks, every browser's tree (about 3 weeks)
 
-Since [ADR-0015](adr/0015-central-view-explicit-changes.md), bookmarks are a central view with explicit changes; automatic sync is an opt-in after 1.0.
+Since [ADR-0015](adr/0015-central-view-explicit-changes.md) and [ADR-0016](adr/0016-browser-centric-view.md), bookmarks are shown per browser and changed only by explicit actions; there is no automatic sync.
 
 - [ ] Publish this browser's tree as records it owns, split to fit a push request; canonical roots; diff against the published copy, events only schedule it (BMK-1…3).
 - [ ] Bookmarks page in the extension: every browser's tree, search across all (BMK-4).
@@ -77,7 +79,7 @@ Since [ADR-0015](adr/0015-central-view-explicit-changes.md), bookmarks are a cen
 - [ ] Dashboard Bookmarks page (DSH-5).
 - [ ] Test on real, large, messy bookmark sets (5,000+ nodes, duplicates, deep nesting, Firefox menu folder, Edge "Favorites").
 
-**Exit:** two weeks of daily use across Firefox and Chromium: every browser's bookmarks visible in the extension and the dashboard, copying and *make match* used for real, zero data loss, and undoing a change by restoring its snapshot works. If copying by hand is enough for you, **uninstall floccus or your current bookmark syncer**; otherwise keep it until the opt-in sync.
+**Exit:** two weeks of daily use across Firefox and Chromium: every browser's bookmarks visible in the extension and the dashboard, copying and *make match* used for real, zero data loss, and undoing a change by restoring its snapshot works. If copying by hand is enough for you, **uninstall floccus or your current bookmark syncer**; otherwise keep it alongside Tazamun.
 
 ## P5: Extension inventory (about 2 weeks)
 
@@ -105,5 +107,5 @@ Since [ADR-0015](adr/0015-central-view-explicit-changes.md), bookmarks are a cen
 
 ## After 1.0 (backlog, in rough priority order)
 
-Automatic bookmark sync between browsers the user picks (opt-in; ADR-0006's rules, [ADR-0015](adr/0015-central-view-explicit-changes.md)) · Helm chart · push notifications instead of polling · key rotation · reading list / saved-for-later · WebDAV or S3 storage backends (Q6) · Arabic translation (right-to-left) · padding records to hide sizes · signed record history (detect rollbacks) · Safari (only if its extension APIs allow it).
+Helm chart · push notifications instead of polling · key rotation · reading list / saved-for-later · WebDAV or S3 storage backends (Q6) · Arabic translation (right-to-left) · padding records to hide sizes · signed record history (detect rollbacks) · Safari (only if its extension APIs allow it).
 

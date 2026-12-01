@@ -1,6 +1,6 @@
 # 0013. History URL normalization, format v1
 
-- Status: Accepted
+- Status: Accepted; the record ID includes the device ID since [0016](0016-browser-centric-view.md)
 - Date: 2026-11-30
 
 ## Context

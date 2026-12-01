@@ -1,6 +1,6 @@
 # 0006. Bookmark safety: diff against a mirror, snapshots, mass-deletion guard
 
-- Status: Deferred by [0015](0015-central-view-explicit-changes.md): 1.0 has no automatic bookmark sync. These rules apply to the opt-in sync after 1.0.
+- Status: Superseded by [0016](0016-browser-centric-view.md): automatic bookmark sync is not planned
 - Date: 2026-11-24
 
 ## Context
