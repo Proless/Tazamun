@@ -1,9 +1,11 @@
 <script setup lang="ts">
 // UI-1: account state (ACC-11, SEC-5), sync status with "Sync now" and "Pause" (ENG-5, ENG-12,
-// ENG-13) and other devices' tabs (TAB-6), checked every few seconds while open (PERF-1).
+// ENG-13), the question after this browser's history was cleared (HIS-10) and other devices'
+// tabs (TAB-6), checked every few seconds while open (PERF-1).
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { browser } from 'wxt/browser';
 import type { schema } from '@tazamun/core';
+import HistoryCleared from '../../components/HistoryCleared.vue';
 import OtherTabs from '../../components/OtherTabs.vue';
 import { loadDevices } from '../../account/devices.ts';
 import type { SyncRecord } from '../../engine/module.ts';
@@ -122,6 +124,7 @@ async function togglePause(): Promise<void> {
       <p>{{ t('popupConnected', [host, state.account.deviceName]) }}</p>
       <p v-if="statusLine" role="status" class="status">{{ statusLine }}</p>
       <p v-if="clock" role="alert" class="warning-box">{{ t(clock.key, clock.substitutions) }}</p>
+      <HistoryCleared />
       <p v-if="status && status.pending > 0" class="muted hint">
         {{ t('statusPending', [String(status.pending)]) }}
       </p>

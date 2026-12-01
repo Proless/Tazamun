@@ -19,7 +19,8 @@ Each ADR records one decision that is hard to reverse: the context, the decision
 | [0013](0013-history-url-normalization.md) | History URL normalization, format v1 | Accepted; record ID input changed by 0016 |
 | [0014](0014-history-merge-and-deletion-watermark.md) | History merge: visit union with a deletion watermark | Superseded by 0016 |
 | [0015](0015-central-view-explicit-changes.md) | A central view of every browser; changes to a browser are explicit | Accepted; decisions 4–6 superseded by 0016 |
-| [0016](0016-browser-centric-view.md) | Browser-centric view: each browser owns its data, changes are explicit, no automatic sync | Accepted |
+| [0016](0016-browser-centric-view.md) | Browser-centric view: each browser owns its data, changes are explicit, no automatic sync | Accepted; removal format amended by 0017 |
+| [0017](0017-history-removal-ranges.md) | History removals are time ranges | Accepted |
 
 Template for new ADRs:
 

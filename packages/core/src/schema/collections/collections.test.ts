@@ -2,7 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { decodePayload, livePayload } from '../payload.ts';
 import { extensions } from './extensions.ts';
-import { MAX_VISITS, history } from './history.ts';
+import { MAX_REMOVED_RANGES, MAX_VISITS, history } from './history.ts';
 import { MAX_FAVICON_URL_LENGTH, tabs } from './tabs.ts';
 
 const HLC = '001795000000000:00000000:dev-a';
@@ -118,10 +118,16 @@ describe('history (version 2, ADR-0016)', () => {
     expect(decode2(data({ private: false })).status).toBe('invalid');
   });
 
-  it('accepts a removal time and no visits (HIS-8)', () => {
-    const data = { ...page, visits: [], clearedAt: T };
+  it('accepts removed ranges and no visits (HIS-8, ADR-0017)', () => {
+    const data = { ...page, visits: [], removed: [{ from: 0, to: T }] };
     expect(decode2(data).status).toBe('ok');
-    expect(decode2({ ...data, clearedAt: -1 }).status).toBe('invalid');
+    expect(decode2({ ...data, removed: [{ from: -1, to: T }] }).status).toBe('invalid');
+    expect(decode2({ ...data, removed: [{ from: T, to: T - 1 }] }).status).toBe('invalid');
+    const tooMany = Array.from({ length: MAX_REMOVED_RANGES + 1 }, (_, i) => ({
+      from: i * 2,
+      to: i * 2,
+    }));
+    expect(decode2({ ...data, removed: tooMany }).status).toBe('invalid');
   });
 
   it('keeps fields it does not know, on the record and on visits', () => {

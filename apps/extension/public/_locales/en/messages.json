@@ -890,5 +890,93 @@
   "statusClockRemote": {
     "message": "Another browser’s clock is far in the future. Its changes were applied, but check the date and time on your other computers.",
     "description": "Popup and options: a record carried a time more than 24 hours ahead (ENG-15)."
+  },
+  "historyClearedQuestion": {
+    "message": "This browser’s history was cleared on $TIME$. Tazamun still has this browser’s history from before then. Remove it from Tazamun too?",
+    "description": "HIS-10: asked after the user cleared all of this browser's history.",
+    "placeholders": {
+      "time": {
+        "content": "$1",
+        "example": "1 Dec 2026, 14:05"
+      }
+    }
+  },
+  "historyClearedRemove": {
+    "message": "Remove it from Tazamun",
+    "description": "HIS-10: removes this browser's history up to the clearing from Tazamun."
+  },
+  "historyClearedKeep": {
+    "message": "Keep it in Tazamun",
+    "description": "HIS-10: closes the question and changes nothing."
+  },
+  "historyRemoveHeading": {
+    "message": "Remove history from Tazamun",
+    "description": "HIS-8: heading of the section that removes a period of history."
+  },
+  "historyRemoveHelp": {
+    "message": "Removes visits from Tazamun only. The browsers’ own history isn’t changed; delete pages there in the browser itself.",
+    "description": "HIS-8: help under the heading."
+  },
+  "historyRemovePeriod": {
+    "message": "Period",
+    "description": "HIS-8: label of the period choice."
+  },
+  "historyRemovePeriod_hour": {
+    "message": "Last hour",
+    "description": "HIS-8: a period to remove."
+  },
+  "historyRemovePeriod_day": {
+    "message": "Last 24 hours",
+    "description": "HIS-8: a period to remove."
+  },
+  "historyRemovePeriod_week": {
+    "message": "Last 7 days",
+    "description": "HIS-8: a period to remove."
+  },
+  "historyRemovePeriod_month": {
+    "message": "Last 4 weeks",
+    "description": "HIS-8: a period to remove."
+  },
+  "historyRemovePeriod_all": {
+    "message": "All time",
+    "description": "HIS-8: a period to remove."
+  },
+  "historyRemoveBrowser": {
+    "message": "Browser",
+    "description": "HIS-8: label of the browser choice."
+  },
+  "historyRemoveThisBrowser": {
+    "message": "This browser",
+    "description": "HIS-8: remove only this browser's history."
+  },
+  "historyRemoveAllBrowsers": {
+    "message": "All browsers",
+    "description": "HIS-8: remove every browser's history."
+  },
+  "historyRemoveButton": {
+    "message": "Remove…",
+    "description": "HIS-8: shows how much would be removed before asking to confirm."
+  },
+  "historyRemoveNothing": {
+    "message": "No history in that period.",
+    "description": "HIS-8: nothing to remove."
+  },
+  "historyRemovePreview": {
+    "message": "Visits in that period will be removed from $COUNT$ pages. This can’t be undone.",
+    "description": "HIS-8: preview before confirming.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "42"
+      }
+    }
+  },
+  "historyRemoveConfirm": {
+    "message": "Remove",
+    "description": "HIS-8: confirms the removal."
+  },
+  "historyRemoveDone": {
+    "message": "Removed. Your other browsers show it within a minute or two.",
+    "description": "HIS-8: after confirming."
   }
 }
