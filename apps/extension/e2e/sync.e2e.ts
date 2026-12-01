@@ -54,6 +54,8 @@ async function otherTabsText(device: Device): Promise<string> {
     await new Promise((r) => setTimeout(r, 1_500));
     await page.reload();
     await page.waitForText('Tabs on other browsers');
+    // Device names come from the server, after the tabs from the local mirror.
+    await new Promise((r) => setTimeout(r, 500));
     return await page.text();
   } finally {
     await page.close();
@@ -146,7 +148,7 @@ describe(`P1 end to end: Chromium A and ${bLabel}`, () => {
       60_000,
     );
     await server.restart();
-    // Each failed sync above backed A off further (ENG-9); opening the popup (or "Sync now") goes
+    // Each failed sync above backed A off further (ENG-9); opening the popup (or "Update now") goes
     // through the backoff, as a user would.
     await waitFor(
       async () => {

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-// UI-1: account state (ACC-11, SEC-5), sync status with "Sync now" and "Pause" (ENG-5, ENG-12,
-// ENG-13), the question after this browser's history was cleared (HIS-10) and other devices'
+// UI-1: account state (ACC-11, SEC-5), status with "Update now" and "Pause" (ENG-5, ENG-12,
+// ENG-13), a browser picker (ADR-0016) for the tabs and history shown, the question after this browser's history was cleared (HIS-10) and other devices'
 // tabs (TAB-6), checked every few seconds while open (PERF-1).
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { browser } from 'wxt/browser';
 import type { schema } from '@tazamun/core';
+import BrowserPicker from '../../components/BrowserPicker.vue';
 import HistoryCleared from '../../components/HistoryCleared.vue';
 import HistorySearch from '../../components/HistorySearch.vue';
 import OtherTabs from '../../components/OtherTabs.vue';
@@ -16,6 +17,12 @@ import type { EngineStatus } from '../../engine/engine.ts';
 import { clockNotice, statusMessageKey } from '../../engine/status.ts';
 import { t, uiLocale } from '../../lib/i18n.ts';
 import { openOnboarding } from '../../lib/pages.ts';
+import {
+  loadChoice,
+  pickerEntries,
+  saveChoice,
+  type BrowserChoice,
+} from '../../lib/browser-picker.ts';
 import {
   readMirror,
   readStatus,
@@ -30,6 +37,23 @@ const tabs = ref<SyncRecord<schema.TabsData>[]>([]);
 const devices = ref<schema.Device[] | undefined>();
 /** HIS-11: history search shows only while history is on in this browser. */
 const historyOn = ref(false);
+/** UI-1: the browser whose tabs and history are shown. */
+const choice = ref<BrowserChoice>('all');
+
+const entries = computed(() =>
+  state.value?.status === 'signed-in'
+    ? pickerEntries(
+        devices.value,
+        tabs.value.map((r) => r.id),
+        state.value.account.deviceId,
+      )
+    : [],
+);
+
+async function pick(next: BrowserChoice): Promise<void> {
+  choice.value = next;
+  await saveChoice(browser, next);
+}
 let stopWatching: (() => void) | undefined;
 let poll: ReturnType<typeof setInterval> | undefined;
 
@@ -64,6 +88,8 @@ onMounted(async () => {
   state.value = await refreshAccountState(browser);
   status.value = await readStatus(browser);
   if (state.value.status !== 'signed-in') return;
+  // The device list comes from the server: ask for it first, alongside the local reads.
+  const deviceList = loadDevices(browser);
   historyOn.value = (await getSettings(browser)).modules.history;
   await loadTabs();
   // ENG-5: opening the popup checks for changes right away, then every POLL_MS (PERF-1).
@@ -71,7 +97,10 @@ onMounted(async () => {
   poll = setInterval(() => {
     void requestSync(browser, 'poll');
   }, POLL_MS);
-  devices.value = await loadDevices(browser);
+  choice.value = await loadChoice(browser, entries.value);
+  devices.value = await deviceList;
+  // The device list may name the remembered browser only now.
+  choice.value = await loadChoice(browser, entries.value);
 });
 
 async function loadTabs(): Promise<void> {
@@ -147,8 +176,19 @@ async function togglePause(): Promise<void> {
           {{ t('popupOpenSettings') }}
         </button>
       </div>
-      <HistorySearch v-if="historyOn" :devices="devices" :self-id="state.account.deviceId" />
-      <OtherTabs :records="tabs" :devices="devices" :self-id="state.account.deviceId" />
+      <BrowserPicker :entries="entries" :model-value="choice" @update:model-value="pick" />
+      <OtherTabs
+        :records="tabs"
+        :devices="devices"
+        :self-id="state.account.deviceId"
+        :choice="choice"
+      />
+      <HistorySearch
+        v-if="historyOn"
+        :devices="devices"
+        :self-id="state.account.deviceId"
+        :choice="choice"
+      />
     </template>
   </main>
 </template>

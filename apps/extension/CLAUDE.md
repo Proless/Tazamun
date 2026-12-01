@@ -96,6 +96,9 @@ Read this before changing anything in `apps/extension`. The repository-wide rule
 - Enter opens a suggestion's URL or the best match for typed words, and only `http`, `https` and `ftp` URLs, so nothing from the index can open a privileged page.
 
 ### Popup
+- **Browser picker (UI-1, ADR-0016):** *All browsers*, the other browsers by last seen, and *This browser*; tabs and history search follow it. *All browsers* is the default and keeps the heading "Tabs on other browsers", which the end-to-end suite waits for. The choice is a per-viewer convenience in `storage.local` (`popupBrowser`), dropped when that browser is no longer on the account.
+- **Ask the server for the device list first** (`loadDevices` before the local reads). Names arrive after the tabs from the mirror; the end-to-end helper reads the popup text half a second after the tabs heading, and a later request made it miss the names every time.
+- UI text says *publish* and *update*, never *sync* for Tazamun's own behaviour (ADR-0016). Message keys such as `syncNow` stay; only their text changed.
 - **PERF-1:** while open, the popup sends a `poll` message every 5 s. The background runs it like the alarm (`sync('alarm')`): it respects the backoff, unlike `sync-now`, so an open popup doesn't hammer a server that is down. With TAB-5's 5 s debounce on the other side, a change shows within about 12 s. Keep the interval short only in the popup; the background can't go below the 30 s alarm minimum.
 
 ### End-to-end tests

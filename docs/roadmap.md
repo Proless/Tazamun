@@ -52,7 +52,7 @@ Rough estimates assume one developer working evenings. Each phase ends with **ex
 - [x] Retention and `expiresAt` (HIS-7). *(`history.historyExpiry`; the engine's generic `expiry` hook and daily sweep.)*
 - [x] Removing history: pages or a time range removed from Tazamun for one browser or all; a page deleted in a browser's own history (visited in the last 30 days) leaves that browser's history in Tazamun; the "clear all" question (HIS-8, HIS-10, [ADR-0016](adr/0016-browser-centric-view.md)). Tazamun never writes to a browser's history (HIS-6). *(Removed time ranges, [ADR-0017](adr/0017-history-removal-ranges.md); the options page removes a period, and removing single pages comes with search.)*
 - [x] Local IndexedDB index and search, one browser or all browsers grouped by page; popup search; `tz` address-bar keyword (HIS-11, HIS-12, UI-5). *(`search-index.ts`. Measured in headless Chromium with 100,000 entries: queries 1–176 ms; building the index from scratch about 17 s, once per account. PERF-4 still to be confirmed in Firefox and on a real laptop.)*
-- [ ] Popup **browser picker** and the new wording (*Update now*, "published"): the chosen browser's tabs, with *open all*; history for one browser or all (UI-1, TAB-6, [ADR-0016](adr/0016-browser-centric-view.md)).
+- [x] Popup **browser picker** and the new wording (*Update now*, "published"): the chosen browser's tabs, with *open all*; history for one browser or all (UI-1, TAB-6, [ADR-0016](adr/0016-browser-centric-view.md)). *(`BrowserPicker.vue`, `lib/browser-picker.ts`; seen in a real Chromium popup.)*
 - [ ] Read-only history on Firefox for Android: pull, index and search other browsers' history (MOB-5).
 - [ ] Manual Android release checklist written down (MOB-10).
 
