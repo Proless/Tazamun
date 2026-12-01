@@ -1,3 +1,4 @@
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
@@ -10,6 +11,7 @@ import { FakeServer } from '../../engine/testing.ts';
 import { IMPORTED_TRANSITION } from './changes.ts';
 import { HistoryModule, IMPORT_CHUNK } from './module.ts';
 import { readQueue } from './private.ts';
+import { openSearchIndex } from './search-index.ts';
 import {
   CLEARED_ALL_KEY,
   REMOVALS_KEY,
@@ -96,9 +98,14 @@ function visit(url: string, time: number, transition = 'link', title = `Title of
 const accountId = tzCrypto.randomId();
 const accountKey = tzCrypto.generateAccountKey();
 
+/** A search index in a fresh in-memory IndexedDB. */
+const freshIndex = () => openSearchIndex({ indexedDB: new IDBFactory(), IDBKeyRange });
+
 function setup(server: FakeServer, deviceId: string, now: () => number = () => NOW) {
   const store = new MemoryStore();
-  const module = new HistoryModule(browser, now);
+  // Each browser has its own search index (HIS-12).
+  const index = freshIndex();
+  const module = new HistoryModule(browser, now, () => index);
   let notified = 0;
   module.watch(() => {
     notified++;
@@ -122,7 +129,7 @@ function setup(server: FakeServer, deviceId: string, now: () => number = () => N
     now: () => Date.now(),
     random: () => 0.5,
   });
-  return { store, module, engine, notified: () => notified };
+  return { store, module, engine, index, notified: () => notified };
 }
 
 /** The ID of `deviceId`'s record for `url` (HIS-1, ADR-0016). */
@@ -347,11 +354,11 @@ describe('history cursors (REL-3)', () => {
   it('moves its cursors only after the engine committed the changes', async () => {
     visit('https://example.org/', NOW - 1000);
     const store = new MemoryStore();
-    const first = new HistoryModule(browser, () => NOW);
+    const first = new HistoryModule(browser, () => NOW, freshIndex);
     expect(await first.detectLocalChanges(context(store))).toHaveLength(1);
     // The worker dies before the commit: nothing saved, the same visit is found again.
     expect(await loadState(browser)).toBeUndefined();
-    const second = new HistoryModule(browser, () => NOW);
+    const second = new HistoryModule(browser, () => NOW, freshIndex);
     expect(await second.detectLocalChanges(context(store))).toHaveLength(1);
     await second.detectCommitted();
     expect((await loadState(browser))?.import.done).toBe(true);
@@ -437,7 +444,7 @@ describe('history filters (HIS-5, PRIV-1, PRIV-3)', () => {
   it('keeps private visits queued during a run for the next one', async () => {
     await turnOn(true);
     const store = new MemoryStore();
-    const module = new HistoryModule(browser, () => NOW);
+    const module = new HistoryModule(browser, () => NOW, freshIndex);
     module.watch(() => undefined);
     await pageLoad('https://one.example/', true);
     await vi.waitFor(async () => {
@@ -743,5 +750,53 @@ describe("deleting in the browser's own history (HIS-10)", () => {
     for (const listener of removedListeners) listener({ allHistory: true, urls: [] });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(await readClearedAll(browser)).toBeUndefined();
+  });
+});
+
+describe('history search (HIS-11, HIS-12)', () => {
+  beforeEach(historyOn);
+
+  it('finds pages from every browser by words of title and URL, grouped by page', async () => {
+    const { a, b, use, setNow } = await twoBrowsers();
+    const index = await a.index;
+    const all = await index.search('example', {}, 10);
+    expect(all.map((r) => r.url)).toEqual(['https://example.org/', 'https://example.org/other']);
+    expect(all[0]?.browsers.map((x) => x.deviceId)).toEqual(['dev_B', 'dev_A']);
+    expect(all[0]?.lastVisit).toBe(NOW + 35_000);
+    // Prefixes of words, in any order, all of them.
+    expect((await index.search('oth exam', {}, 10)).map((r) => r.url)).toEqual([
+      'https://example.org/other',
+    ]);
+    expect(await index.search('nothing', {}, 10)).toEqual([]);
+
+    // Filters: one browser, and visited since a time.
+    expect((await index.search('example', { browsers: ['dev_B'] }, 10)).map((r) => r.url)).toEqual([
+      'https://example.org/',
+    ]);
+    const since = await index.search('example', { since: NOW + 25_000 }, 10);
+    expect(since.map((r) => r.url)).toEqual(['https://example.org/']);
+    expect(since[0]?.browsers.map((x) => x.deviceId)).toEqual(['dev_B']);
+
+    // B's index follows a removal made in A (through `apply`).
+    await requestRemoval(browser, { from: 0, to: NOW + 50_000, browsers: ['dev_B'] });
+    setNow(NOW + 50_000);
+    await a.engine.sync('local-change');
+    expect((await index.search('example', {}, 10))[0]?.browsers.map((x) => x.deviceId)).toEqual([
+      'dev_A',
+    ]);
+    await use('dev_B');
+    await b.engine.sync('alarm');
+    expect(
+      (await (await b.index).search('example', {}, 10))[0]?.browsers.map((x) => x.deviceId),
+    ).toEqual(['dev_A']);
+  });
+
+  it('builds the index from the mirror when it has none, or another account’s', async () => {
+    const { a } = await twoBrowsers();
+    const index = await a.index;
+    await index.rebuild('another account', []);
+    expect(await index.search('example', {}, 10)).toEqual([]);
+    await a.engine.sync('alarm');
+    expect(await index.search('example', {}, 10)).toHaveLength(2);
   });
 });

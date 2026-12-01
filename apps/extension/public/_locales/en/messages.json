@@ -978,5 +978,53 @@
   "historyRemoveDone": {
     "message": "Removed. Your other browsers show it within a minute or two.",
     "description": "HIS-8: after confirming."
+  },
+  "omniboxDefault": {
+    "message": "Search the history of all your browsers",
+    "description": "UI-5: the address bar's first line after typing tz and a space."
+  },
+  "historySearchHeading": {
+    "message": "History",
+    "description": "HIS-11: popup heading of the history search."
+  },
+  "historySearchPlaceholder": {
+    "message": "Search the history of your browsers",
+    "description": "HIS-11: placeholder of the popup's history search field."
+  },
+  "historyThisBrowser": {
+    "message": "This browser",
+    "description": "HIS-11: this browser, in the browser filter and in the list of browsers that visited a page."
+  },
+  "historySince": {
+    "message": "Visited",
+    "description": "HIS-11: label of the date filter."
+  },
+  "historySinceAny": {
+    "message": "Any time",
+    "description": "HIS-11: date filter."
+  },
+  "historySinceDay": {
+    "message": "Last 24 hours",
+    "description": "HIS-11: date filter."
+  },
+  "historySinceWeek": {
+    "message": "Last 7 days",
+    "description": "HIS-11: date filter."
+  },
+  "historySinceMonth": {
+    "message": "Last 30 days",
+    "description": "HIS-11: date filter."
+  },
+  "historyNoResults": {
+    "message": "No pages found.",
+    "description": "HIS-11: no results."
+  },
+  "historyRemovePage": {
+    "message": "Remove",
+    "description": "HIS-8: removes a page from Tazamun, after a confirmation."
+  },
+  "historyRemovePageConfirm": {
+    "message": "Remove this page from Tazamun for the browsers shown? Their own history isn’t changed. This can’t be undone.",
+    "description": "HIS-8: confirmation before removing one page."
   }
 }

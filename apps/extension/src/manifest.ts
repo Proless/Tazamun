@@ -82,6 +82,9 @@ export const OPTIONAL_HOST_PERMISSIONS = [
 /**
  * Toolbar, extensions page and stores. The files are in `public/icons/`. A placeholder until there is a real design.
  */
+/** UI-5: type `tz`, then a space or Tab, in the address bar to search history. */
+export const OMNIBOX_KEYWORD = 'tz';
+
 export const ICONS = {
   '16': 'icons/16.png',
   '32': 'icons/32.png',
@@ -99,6 +102,8 @@ export interface ManifestFields {
   content_security_policy: { extension_pages: string };
   icons: Record<string, string>;
   action: { default_title: string; default_icon: Record<string, string> };
+  /** UI-5: the `tz` address-bar keyword for history search. Needs no permission. */
+  omnibox: { keyword: string };
   browser_specific_settings?: {
     gecko: {
       id: string;
@@ -121,6 +126,7 @@ export function manifestFor(browser: TargetBrowser): ManifestFields {
     content_security_policy: { extension_pages: EXTENSION_PAGES_CSP },
     icons: { ...ICONS },
     action: { default_title: '__MSG_extName__', default_icon: { ...ICONS } },
+    omnibox: { keyword: OMNIBOX_KEYWORD },
   };
   if (browser === 'firefox') {
     manifest.browser_specific_settings = {

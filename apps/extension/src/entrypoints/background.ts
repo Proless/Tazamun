@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { onInstalled } from '../background/install.ts';
+import { registerOmnibox } from '../background/omnibox.ts';
 import { BackgroundSync, isSyncMessage } from '../background/sync.ts';
 import { startup } from '../lib/startup.ts';
 
@@ -8,6 +9,8 @@ export default defineBackground(() => {
   startup();
   const sync = new BackgroundSync(browser);
   sync.watchModules();
+  // UI-5: the `tz` address-bar keyword (none on Firefox for Android).
+  registerOmnibox(browser, import.meta.env.FIREFOX);
 
   // MV3: register listeners synchronously at the top level of the background script, or events
   // that wake a suspended service worker are missed (apps/extension/CLAUDE.md, MV3 pitfalls).
