@@ -64,6 +64,7 @@ Read this before changing anything in `apps/extension`. The repository-wide rule
 - The *open when last seen* label (TAB-11) uses the device list's `lastSeenAt`, which the server updates on every request. Without the device list (offline) the popup shows no label rather than guessing.
 - Other devices' tabs are never written to the browser (`apply` is empty); the popup reads them from the mirror with `readMirror`. Never open them automatically (SRS 3.3).
 - The popup must not load favicon URLs from tab records: that is a request to a third-party site (PRIV-4).
+- **Without a `windows` API (Firefox for Android, MOB-3)** the module reads `tabs.query` and builds one focused window (`windowsFromTabs`), plus a private one only for private tabs, so TAB-2 applies unchanged. WXT's types say `windows` always exists; check for it through a cast (`#windows()`), and register window events only where they exist. `openWindow` opens a window's tabs one by one there (MOB-4).
 - WXT's fake browser doesn't populate `windows.getAll` with tabs. Tests replace `fakeBrowser.windows.getAll` with their own windows.
 
 ### History module

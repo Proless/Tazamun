@@ -42,7 +42,7 @@ Rough estimates assume one developer working evenings. Each phase ends with **ex
 
 - [ ] **Android spike first** on a real phone: add `gecko_android.strict_min_version: 142.0`, check `web-ext lint` is clean and AMO accepts an unlisted test version; then `tabs` events, alarms in the background, private tabs, `management`, Argon2id time. Record the results in SRS 3.12 ([ADR-0012](adr/0012-firefox-for-android-in-1-0.md); MOB-1, MOB-8, MOB-10).
 - [x] Module capabilities (write, read, none), detected from the APIs present; generic handling in the engine and options page (MOB-2, MOB-6). *(`modules/capabilities.ts`; history without access is read only on desktop too; tested with the fake browser, still to be checked on a phone in the spike.)*
-- [ ] Tabs without `windows`: one window from `tabs.query`, `tabs` events only, open a window's tabs one by one (MOB-3, MOB-4).
+- [x] Tabs without `windows`: one window from `tabs.query`, `tabs` events only, open a window's tabs one by one (MOB-3, MOB-4). *(`windowsFromTabs`, `openWindow` without `windows.create`; tested with the fake browser, still to be checked on a phone in the spike.)*
 - [ ] Popup, options page and onboarding at 360 px and by touch (MOB-7). Kill and resume on Android loses nothing (MOB-9).
 - [x] History record IDs via HMAC of the normalized URL (HIS-1). Write the **URL normalization** rules down and test them. *(Format v1, [ADR-0013](adr/0013-history-url-normalization.md); `history` module in `packages/core`.)*
 - [x] Payload with capped visits and union merge, with property tests (HIS-2). *(`merge.mergeHistory`; deletions as a `clearedAt` watermark, [ADR-0014](adr/0014-history-merge-and-deletion-watermark.md). Superseded by the next item.)*

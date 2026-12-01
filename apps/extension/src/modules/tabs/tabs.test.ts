@@ -8,9 +8,11 @@ import { MemoryStore } from '../../engine/store.ts';
 import { FakeServer } from '../../engine/testing.ts';
 import { isSyncableUrl, parseExclusion, parseExclusions } from '../../lib/exclusions.ts';
 import { TabsModule } from './module.ts';
+import { openWindow } from './open.ts';
 import {
   buildTabsData,
   syncableFavicon,
+  windowsFromTabs,
   withRecent,
   type BrowserTab,
   type BrowserWindow,
@@ -434,5 +436,119 @@ describe('Tabs on other browsers (TAB-6)', () => {
     expect(formatLastSeen(now - 10_000, now, 'en')).toBe('this minute');
     expect(displayHost('https://www.example.org:8443/x')).toBe('www.example.org:8443');
     expect(displayHost('weird')).toBe('weird');
+  });
+});
+
+describe('tabs without a windows API (MOB-3, MOB-4)', () => {
+  const accountId = tzCrypto.randomId();
+  const accountKey = tzCrypto.generateAccountKey();
+  /** The fake browser without `windows`, as on Firefox for Android. */
+  const phone = () => ({ ...browser, windows: undefined }) as unknown as typeof browser;
+  let open: BrowserTab[];
+
+  beforeEach(() => {
+    fakeBrowser.reset();
+    open = [];
+    fakeBrowser.tabs.query = () => Promise.resolve(open as never);
+  });
+
+  it('builds one focused window from the tabs, and a private one only for private tabs', () => {
+    const tabs = [
+      tab('https://a.example/', { index: 1 }),
+      tab('https://b.example/', { index: 0 }),
+      tab('https://p.example/', { incognito: true, index: 2 }),
+    ];
+    expect(windowsFromTabs(tabs)).toEqual([
+      { incognito: false, focused: true, type: 'normal', tabs: [tabs[0], tabs[1]] },
+      { incognito: true, focused: false, type: 'normal', tabs: [tabs[2]] },
+    ]);
+    expect(windowsFromTabs([])).toHaveLength(1);
+  });
+
+  it('publishes the tabs as one window with the usual schema, private tabs only when on', async () => {
+    const server = new FakeServer();
+    const store = new MemoryStore();
+    const module = new TabsModule(phone(), () => NOW);
+    const engine = new SyncEngine({
+      store,
+      modules: [module],
+      session: () =>
+        Promise.resolve({
+          serverUrl: 'https://s.example',
+          accountId,
+          deviceId: 'dev_phone',
+          token: 't',
+          accountKey,
+        }),
+      switches: () => Promise.resolve({ paused: false, modules: {} }),
+      client: (baseUrl, token) => new api.ApiClient({ baseUrl, token, fetch: server.fetch }),
+      onUnauthorized: () => Promise.resolve(),
+      publishStatus: () => Promise.resolve(),
+      clientVersion: '0.1.0',
+      now: () => Date.now(),
+      random: () => 0.5,
+    });
+    open = [
+      tab('https://a.example/', { index: 0, active: true }),
+      tab('https://b.example/', { index: 1 }),
+      tab('https://secret.example/', { incognito: true, index: 0 }),
+    ];
+    await engine.sync('local-change');
+    const published = (await store.getMirror('tabs', 'dev_phone'))?.payload as
+      schema.Payload<schema.TabsData> | undefined;
+    expect(published?.deleted === false && published.data.windows).toEqual([
+      expect.objectContaining({
+        focused: true,
+        tabs: [
+          expect.objectContaining({ url: 'https://a.example/', active: true }),
+          expect.objectContaining({ url: 'https://b.example/' }),
+        ],
+      }),
+    ]);
+    expect(schema.decodePayload(schema.COLLECTIONS.tabs, published).status).toBe('ok');
+
+    await saveSettings(browser, {
+      ...(await getSettings(browser)),
+      includePrivate: { ...(await getSettings(browser)).includePrivate, tabs: true },
+    });
+    await engine.sync('local-change');
+    const withPrivate = (await store.getMirror('tabs', 'dev_phone'))?.payload as
+      schema.Payload<schema.TabsData> | undefined;
+    expect(withPrivate?.deleted === false && withPrivate.data.windows).toHaveLength(2);
+  });
+
+  it('listens to tab events only, where there are no window events (MOB-3)', () => {
+    const registered: string[] = [];
+    const event = (name: string) => ({
+      addListener: () => {
+        registered.push(name);
+      },
+    });
+    const names = ['onCreated', 'onRemoved', 'onMoved', 'onAttached', 'onDetached', 'onActivated'];
+    const tabs = Object.fromEntries(
+      [...names, 'onReplaced', 'onUpdated'].map((n) => [n, event(n)]),
+    );
+    const minimal = { tabs } as unknown as typeof browser;
+    new TabsModule(minimal).watch(() => undefined);
+    expect(registered).toHaveLength(8);
+  });
+
+  it('opens a window’s tabs as separate tabs, the first one active (MOB-4)', async () => {
+    const created: { url?: string | undefined; active?: boolean | undefined }[] = [];
+    fakeBrowser.tabs.create = (props: {
+      url?: string | undefined;
+      active?: boolean | undefined;
+    }) => {
+      created.push(props);
+      return Promise.resolve({} as never);
+    };
+    const clipboard = { writeText: () => Promise.resolve() };
+    expect(await openWindow(phone(), ['https://a.example/', 'https://b.example/'], clipboard)).toBe(
+      'opened',
+    );
+    expect(created).toEqual([
+      { url: 'https://a.example/', active: true },
+      { url: 'https://b.example/', active: false },
+    ]);
   });
 });

@@ -19,15 +19,23 @@ export async function openTab(
   }
 }
 
-/** All tabs of one window, in a new window, in their order. */
+/**
+ * All tabs of one window, in a new window, in their order. Without a `windows` API (Firefox for
+ * Android, MOB-4), as separate tabs, the first one active.
+ */
 export async function openWindow(
   browser: WxtBrowser,
   urls: readonly string[],
   clipboard: Pick<Clipboard, 'writeText'>,
 ): Promise<OpenResult> {
   if (urls.length === 0) return 'failed';
+  const windows = (browser as { windows?: Partial<WxtBrowser['windows']> }).windows;
   try {
-    await browser.windows.create({ url: [...urls], focused: true });
+    if (typeof windows?.create === 'function') {
+      await windows.create({ url: [...urls], focused: true });
+    } else {
+      for (const [i, url] of urls.entries()) await browser.tabs.create({ url, active: i === 0 });
+    }
     return 'opened';
   } catch {
     return copy(clipboard, urls.join('\n'));
