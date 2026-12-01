@@ -82,7 +82,7 @@ jobs:
       - name: Scan
         if: matrix.arch == 'amd64'
         id: scan
-        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: tazamun:ci
           fail-build: false
@@ -99,7 +99,7 @@ jobs:
       - name: Scan (SARIF)
         if: matrix.arch == 'amd64' && !github.event.repository.private && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
         id: sarif
-        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: tazamun:ci
           fail-build: false
