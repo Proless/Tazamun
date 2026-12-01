@@ -47,7 +47,17 @@ interface IndexMeta {
   readonly format: number;
   /** The account the entries belong to (the engine's mirror is per account). */
   readonly owner: string;
+  /** False while a rebuild is under way; the index counts as current only once it's done. */
+  readonly complete: boolean;
+  /** During a rebuild: the record ID of the last entry written, in ID order. */
+  readonly lastId?: string;
 }
+
+/** Where a rebuild stands for an account: done, under way (resume after `lastId`), or not started. */
+export type BuildState =
+  | { readonly status: 'current' }
+  | { readonly status: 'building'; readonly lastId: string | undefined }
+  | { readonly status: 'missing' };
 
 function promisify<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -106,21 +116,59 @@ export class SearchIndex {
     this.#db.close();
   }
 
-  /** Whether the index holds `owner`'s entries in the current format. */
+  /** Whether the index holds all of `owner`'s entries in the current format. */
   async isCurrent(owner: string): Promise<boolean> {
-    const tx = this.#db.transaction(META, 'readonly');
-    const meta = (await promisify(tx.objectStore(META).get(META_KEY))) as IndexMeta | undefined;
-    return meta?.format === INDEX_FORMAT && meta.owner === owner;
+    return (await this.buildState(owner)).status === 'current';
   }
 
-  /** Replace everything with `entries` of `owner`, in one transaction. */
-  async rebuild(owner: string, entries: readonly IndexEntry[]): Promise<void> {
+  /** Where a rebuild for `owner` stands; another account's or format's index counts as missing. */
+  async buildState(owner: string): Promise<BuildState> {
+    const tx = this.#db.transaction(META, 'readonly');
+    const meta = (await promisify(tx.objectStore(META).get(META_KEY))) as IndexMeta | undefined;
+    if (meta?.format !== INDEX_FORMAT || meta.owner !== owner) return { status: 'missing' };
+    return meta.complete ? { status: 'current' } : { status: 'building', lastId: meta.lastId };
+  }
+
+  /** Start a rebuild for `owner`: no entries, and not current until `finishBuild`. */
+  async startBuild(owner: string): Promise<void> {
+    const tx = this.#db.transaction([ENTRIES, META], 'readwrite');
+    tx.objectStore(ENTRIES).clear();
+    const meta: IndexMeta = { format: INDEX_FORMAT, owner, complete: false };
+    tx.objectStore(META).put(meta, META_KEY);
+    await done(tx);
+  }
+
+  /**
+   * Write one batch of a rebuild and remember its last record ID in the same transaction, so an
+   * interrupted rebuild continues after it (Firefox stops an idle event page after about 30 s).
+   */
+  async addBatch(entries: readonly IndexEntry[], lastId: string): Promise<void> {
     const tx = this.#db.transaction([ENTRIES, META], 'readwrite');
     const store = tx.objectStore(ENTRIES);
-    store.clear();
     for (const entry of entries) store.put(entry);
-    tx.objectStore(META).put({ format: INDEX_FORMAT, owner } satisfies IndexMeta, META_KEY);
+    const meta = tx.objectStore(META);
+    const get = meta.get(META_KEY);
+    get.onsuccess = () => {
+      const current = get.result as IndexMeta | undefined;
+      if (current !== undefined) meta.put({ ...current, lastId } satisfies IndexMeta, META_KEY);
+    };
     await done(tx);
+  }
+
+  /** The rebuild is done: the index is current. */
+  async finishBuild(owner: string): Promise<void> {
+    const tx = this.#db.transaction(META, 'readwrite');
+    const meta: IndexMeta = { format: INDEX_FORMAT, owner, complete: true };
+    tx.objectStore(META).put(meta, META_KEY);
+    await done(tx);
+  }
+
+  /** Replace everything with `entries` of `owner` (tests and small indexes). */
+  async rebuild(owner: string, entries: readonly IndexEntry[]): Promise<void> {
+    await this.startBuild(owner);
+    const last = entries.at(-1);
+    if (last !== undefined) await this.addBatch(entries, last.id);
+    await this.finishBuild(owner);
   }
 
   /** Add or replace `puts` and remove the entries of `deletes` (record IDs), in one transaction. */

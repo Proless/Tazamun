@@ -180,3 +180,23 @@ describe('SearchIndex (HIS-12)', () => {
     index.close();
   });
 });
+
+describe('rebuilding in batches (HIS-12)', () => {
+  const open = () => openSearchIndex({ indexedDB: new IDBFactory(), IDBKeyRange });
+
+  it('is current only once finished, and remembers where it got to', async () => {
+    const index = await open();
+    expect(await index.buildState('acct')).toEqual({ status: 'missing' });
+    await index.startBuild('acct');
+    expect(await index.buildState('acct')).toEqual({ status: 'building', lastId: undefined });
+    await index.addBatch([entry('a', 'dev_A', 'https://a.example/', 'A', T)], 'a');
+    expect(await index.buildState('acct')).toEqual({ status: 'building', lastId: 'a' });
+    expect(await index.isCurrent('acct')).toBe(false);
+    // Searching while it's built shows what's there so far.
+    expect(await index.search('', {}, 5)).toHaveLength(1);
+    expect(await index.buildState('other')).toEqual({ status: 'missing' });
+    await index.finishBuild('acct');
+    expect(await index.buildState('acct')).toEqual({ status: 'current' });
+    index.close();
+  });
+});

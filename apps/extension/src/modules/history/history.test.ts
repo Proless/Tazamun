@@ -5,11 +5,11 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { api, crypto as tzCrypto, history as coreHistory, type schema } from '@tazamun/core';
 import { getSettings, saveSettings } from '../../account/store.ts';
 import { SyncEngine } from '../../engine/engine.ts';
-import type { DetectContext } from '../../engine/module.ts';
+import type { DetectContext, SyncRecord } from '../../engine/module.ts';
 import { MemoryStore } from '../../engine/store.ts';
 import { FakeServer } from '../../engine/testing.ts';
 import { IMPORTED_TRANSITION } from './changes.ts';
-import { HistoryModule, IMPORT_CHUNK, IMPORT_PAUSE_MS } from './module.ts';
+import { HistoryModule, IMPORT_CHUNK, IMPORT_PAUSE_MS, REBUILD_BATCH } from './module.ts';
 import { readQueue } from './private.ts';
 import { openSearchIndex } from './search-index.ts';
 import {
@@ -840,6 +840,63 @@ describe('history search (HIS-11, HIS-12)', () => {
     const found = await (await b.index).search('example', {}, 10);
     expect(found.map((r) => r.url)).toEqual(['https://example.org/', 'https://example.org/other']);
   });
+
+  it('rebuilds in batches and resumes after an interruption (Firefox event page)', async () => {
+    const count = REBUILD_BATCH * 2 + 500;
+    const records = Array.from({ length: count }, (_, i) => ({
+      id: `r${String(i).padStart(6, '0')}`,
+      payload: {
+        v: 2,
+        deleted: false,
+        hlc: '001795000000000:00000000:dev_B',
+        data: {
+          deviceId: 'dev_B',
+          url: `https://site.example/${String(i)}`,
+          title: `Page ${String(i)}`,
+          visits: [{ time: NOW - i, transition: 'link' }],
+        },
+      },
+    })) as SyncRecord<schema.HistoryData>[];
+    const ctx: DetectContext<schema.HistoryData> = {
+      accountId,
+      deviceId: 'dev_A',
+      mirror: {
+        get: (id) => Promise.resolve(records.find((r) => r.id === id)),
+        // Not in ID order, as a mirror may list them.
+        all: () => Promise.resolve([...records].reverse()),
+      },
+      keyedId: keyed,
+    };
+    const index = await freshIndex();
+    const batches: number[] = [];
+    let failOnce = true;
+    const addBatch = index.addBatch.bind(index);
+    index.addBatch = async (entries, lastId) => {
+      if (batches.length === 1 && failOnce) {
+        failOnce = false;
+        throw new Error('event page stopped');
+      }
+      batches.push(entries.length);
+      await addBatch(entries, lastId);
+    };
+    // A browser without the history API, so a run does nothing but the index.
+    fakeBrowser.history.search = undefined as never;
+    const module = new HistoryModule(
+      browser,
+      () => NOW,
+      () => Promise.resolve(index),
+    );
+    await expect(module.detectLocalChanges(ctx)).rejects.toThrow('event page stopped');
+    expect(await index.buildState(accountId)).toEqual({
+      status: 'building',
+      lastId: `r${String(REBUILD_BATCH - 1).padStart(6, '0')}`,
+    });
+    await module.detectLocalChanges(ctx);
+    // The first batch isn't written again.
+    expect(batches).toEqual([REBUILD_BATCH, REBUILD_BATCH, 500]);
+    expect(await index.isCurrent(accountId)).toBe(true);
+    expect(await index.search('page', {}, count)).toHaveLength(count);
+  }, 60_000);
 
   it('builds the index from the mirror when it has none, or another account’s', async () => {
     const { a } = await twoBrowsers();
