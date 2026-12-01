@@ -17,6 +17,7 @@ import {
   type DeviceTabs,
 } from '../modules/tabs/view.ts';
 import type { BrowserChoice } from '../lib/browser-picker.ts';
+import { clearRecentTabs, removeRecentTab } from '../modules/tabs/recent-removal.ts';
 import type { SyncRecord } from '../engine/module.ts';
 
 const props = defineProps<{
@@ -28,6 +29,9 @@ const props = defineProps<{
 }>();
 
 const result = ref<OpenResult | undefined>();
+/** TAB-12: entries removed here, hidden at once until the next update confirms it. */
+const removed = ref(new Set<string>());
+const confirmingClear = ref(false);
 const now = Date.now();
 const locale = uiLocale();
 
@@ -46,6 +50,25 @@ function deviceLabel(group: DeviceTabs): string {
   return group.lastSeenAt === undefined
     ? name
     : t('tabsDeviceSeen', [name, formatLastSeen(group.lastSeenAt, now, locale)]);
+}
+
+const entryKey = (tab: schema.RecentTab) => `${String(tab.closedAt)} ${tab.url}`;
+
+/** The recently closed tabs to show: without those just removed or cleared here. */
+function visibleRecent(group: DeviceTabs): schema.RecentTab[] {
+  return group.recent.filter((tab) => !removed.value.has(entryKey(tab)));
+}
+
+/** TAB-12: only this browser's own list; the tabs module applies it in its next run. */
+async function removeRecent(tab: schema.RecentTab): Promise<void> {
+  removed.value = new Set([...removed.value, entryKey(tab)]);
+  await removeRecentTab(browser, tab);
+}
+
+async function clearRecent(group: DeviceTabs): Promise<void> {
+  confirmingClear.value = false;
+  removed.value = new Set([...removed.value, ...group.recent.map(entryKey)]);
+  await clearRecentTabs(browser);
 }
 
 async function open(url: string): Promise<void> {
@@ -118,18 +141,46 @@ async function openAll(w: schema.TabWindow): Promise<void> {
           </li>
         </ul>
       </div>
-      <details v-if="group.recent.length > 0" class="recent">
+      <details v-if="visibleRecent(group).length > 0" class="recent">
         <summary class="muted">
-          {{ t('tabsRecentlyClosed', [String(group.recent.length)]) }}
+          {{ t('tabsRecentlyClosed', [String(visibleRecent(group).length)]) }}
         </summary>
+        <div v-if="group.deviceId === selfId" class="recent-actions">
+          <button
+            v-if="!confirmingClear"
+            type="button"
+            class="link"
+            @click="confirmingClear = true"
+          >
+            {{ t('tabsRecentClear') }}
+          </button>
+          <div v-else class="confirm" role="alertdialog" aria-labelledby="clear-recent">
+            <p id="clear-recent">{{ t('tabsRecentClearConfirm') }}</p>
+            <div class="actions">
+              <button type="button" @click="clearRecent(group)">{{ t('tabsRecentClear') }}</button>
+              <button type="button" class="secondary" @click="confirmingClear = false">
+                {{ t('optionsCancel') }}
+              </button>
+            </div>
+          </div>
+        </div>
         <ul>
-          <li v-for="(tab, j) in group.recent" :key="j">
+          <li v-for="tab in visibleRecent(group)" :key="entryKey(tab)" class="recent-row">
             <button type="button" class="tab" :title="tab.url" @click="open(tab.url)">
               <span class="title">{{ tab.title || displayHost(tab.url) }}</span>
               <span class="host muted">
                 {{ displayHost(tab.url) }} · {{ closedLabel(tab.closedAt) }}
                 <template v-if="tab.private"> · {{ t('tabsPrivateWindow') }}</template>
               </span>
+            </button>
+            <button
+              v-if="group.deviceId === selfId"
+              type="button"
+              class="link remove"
+              :aria-label="t('tabsRecentRemoveLabel', [tab.title || displayHost(tab.url)])"
+              @click="removeRecent(tab)"
+            >
+              {{ t('historyRemovePage') }}
             </button>
           </li>
         </ul>
@@ -141,6 +192,33 @@ async function openAll(w: schema.TabWindow): Promise<void> {
 </template>
 
 <style scoped>
+.recent-actions {
+  margin-block: 0.25rem;
+  font-size: 0.8rem;
+}
+
+.recent-row {
+  display: flex;
+  align-items: start;
+  gap: 0.25rem;
+}
+
+.recent-row button.tab {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+button.remove {
+  padding-block-start: 0.3rem;
+  font-size: 0.8rem;
+}
+
+.confirm {
+  padding: 0.5rem 0.625rem;
+  border-radius: 6px;
+  background: var(--warning-bg);
+}
+
 .other-tabs {
   max-block-size: 26rem;
   overflow-y: auto;

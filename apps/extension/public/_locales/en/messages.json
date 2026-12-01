@@ -1054,5 +1054,23 @@
   "moduleUnavailable": {
     "message": "Not available on this browser. Your other browsers and the dashboard still show it.",
     "description": "MOB-2, MOB-6: a module whose browser APIs are missing here."
+  },
+  "tabsRecentClear": {
+    "message": "Clear all",
+    "description": "TAB-12: clears this browser's recently closed list (after a confirmation)."
+  },
+  "tabsRecentClearConfirm": {
+    "message": "Clear this browser’s recently closed tabs? Your other browsers stop showing them.",
+    "description": "TAB-12: confirmation before clearing the list."
+  },
+  "tabsRecentRemoveLabel": {
+    "message": "Remove $TITLE$ from recently closed",
+    "description": "TAB-12: accessible name of the Remove button of one recently closed tab.",
+    "placeholders": {
+      "title": {
+        "content": "$1",
+        "example": "Daily news"
+      }
+    }
   }
 }
