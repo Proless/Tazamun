@@ -6,13 +6,13 @@ Guidance for Claude working in this repository: what the project is, where it st
 
 **One extension, one account, and one place for your browser data across Chrome, Edge and Firefox. End-to-end encrypted and self-hostable.**
 
-The goal is consolidation: replace a separate bookmark syncer, tab manager and history tool (each with its own account) with one product. Tazamun is first a **central view**: every browser publishes its data and all of it is seen in one place; a browser's own data changes only when the user asks, in that browser. Automatic bookmark sync is an opt-in after 1.0 ([ADR-0015](docs/adr/0015-central-view-explicit-changes.md)). Data types for 1.0: **tabs, history, bookmarks, extension inventory**. Passwords, cookies and browser settings are permanently out of scope (see [SRS 1.2](<docs/srs/1. Introduction.md#12-product-vision>)).
+The goal is consolidation: replace a separate bookmark syncer, tab manager and history tool (each with its own account) with one product. Tazamun is a **view of every connected browser**: each browser publishes its own data, the user picks a browser and sees what it has (history also across all browsers), and a browser's own data changes only through an **action** the user starts in that browser. There is no automatic sync ([ADR-0016](docs/adr/0016-browser-centric-view.md)). In docs and UI a browser *publishes* and the view *updates*; "sync" is only what other tools do. Data types for 1.0: **tabs, history, bookmarks, extension inventory**. Passwords, cookies and browser settings are permanently out of scope (see [SRS 1.2](<docs/srs/1. Introduction.md#12-product-vision>)).
 
 ## Current status
 
 - **Phase:** P1 (engine, server, accounts, tabs). P0's exit criteria are met: workspace, tooling and CI are set up, and `packages/core` has the HLC, the record schemas and the crypto, tested in Node, Chromium and Firefox. Q1 is decided: Hono and `node:sqlite`.
-- **What exists:** `packages/core`, `apps/server` (HTTP API, config, database and migrations, admin CLI; see [apps/server/README.md](apps/server/README.md)), `deploy/` (Dockerfile, Compose files, proxy examples; see [deploy/README.md](deploy/README.md)), `scripts/`, `docs/`, `.github/`. The image pipeline builds, smoke-tests and scans every PR and publishes `edge` from `main`. `apps/extension` has the WXT scaffold for three targets and onboarding: create an account, sign in with username and passphrase, recover with the recovery key, lock, sign-out and revoked states (see [apps/extension/README.md](apps/extension/README.md)); `packages/core` has the API client and account flows they use. The sync engine runs in the extension's background (outbox and mirror in IndexedDB, alarm and popup pulls, backoff, status, pause), and the tabs module publishes each browser's tabs; the popup lists other browsers' tabs (open now or when last seen, and recently closed) and checks for changes every 5 s while open; private windows sync only when the user turns that on; the options page has the P1 settings; an end-to-end suite runs Chromium and Firefox against the real server in CI. All P1 items are done; what remains for P1 is its exit criteria (a week of daily use on the `edge` image). P2 has started alongside: `packages/core` has history URL normalization, record IDs and the visit merge, and the extension's history module imports and captures visits (search, deletions and retention follow).
-- The SRS was rewritten on 2026-11-24 (revision 2). Diagrams are Mermaid blocks inside the SRS ([section 2.2](<docs/srs/2. Overall Description.md#22-architecture>), [2.3](<docs/srs/2. Overall Description.md#23-sync-model>)). The revision-1 PNG diagrams were deleted.
+- **What exists:** `packages/core`, `apps/server` (HTTP API, config, database and migrations, admin CLI; see [apps/server/README.md](apps/server/README.md)), `deploy/` (Dockerfile, Compose files, proxy examples; see [deploy/README.md](deploy/README.md)), `scripts/`, `docs/`, `.github/`. The image pipeline builds, smoke-tests and scans every PR and publishes `edge` from `main`. `apps/extension` has the WXT scaffold for three targets and onboarding: create an account, sign in with username and passphrase, recover with the recovery key, lock, sign-out and revoked states (see [apps/extension/README.md](apps/extension/README.md)); `packages/core` has the API client and account flows they use. The sync engine runs in the extension's background (outbox and mirror in IndexedDB, alarm and popup pulls, backoff, status, pause), and the tabs module publishes each browser's tabs; the popup lists other browsers' tabs (open now or when last seen, and recently closed) and checks for changes every 5 s while open; private windows sync only when the user turns that on; the options page has the P1 settings; an end-to-end suite runs Chromium and Firefox against the real server in CI. All P1 items are done; what remains for P1 is its exit criteria (a week of daily use on the `edge` image). P2 has started alongside: `packages/core` has history URL normalization, record IDs and the visit merge, and the extension's history module imports and captures visits, with retention. ADR-0016 (2026-12-01) moves history to one record per browser and page; the history code still has the shared-record model of ADR-0014 until the rework item in the roadmap is done.
+- The SRS was rewritten on 2026-11-24 (revision 2). Diagrams are Mermaid blocks inside the SRS ([section 2.2](<docs/srs/2. Overall Description.md#22-architecture>), [2.3](<docs/srs/2. Overall Description.md#23-publishing-model>)). The revision-1 PNG diagrams were deleted.
 - `docs/srs/System Feature Template.md` is the empty IEEE template, kept for reference only.
 
 ## Sources of truth
@@ -40,7 +40,8 @@ If the code and the SRS disagree, fix one of them in the same pull request. Don'
 5. **Never log plaintext,** URLs, titles, keys, tokens, passphrases or history record IDs. Not on the client, not on the server.
 6. **Never destroy user data without a recoverable copy** (snapshots, tombstones, a preview and confirmation before deleting).
 7. Every hard-to-reverse decision gets an ADR. Reference requirement IDs in commits and PRs (e.g. `feat(tabs): include private windows on request (TAB-2)`).
-8. **A browser's own data changes only through an action the user started in that browser** (open a tab, copy bookmarks in, delete a page from its history), or, after 1.0, an automatic sync the user turned on. Pulling records never writes to the browser ([ADR-0015](docs/adr/0015-central-view-explicit-changes.md)).
+8. **A browser's own data changes only through an action the user started in that browser** (open a tab, copy bookmarks in, open a store page). Pulling records never writes to the browser, and nothing changes a browser automatically. Tazamun never writes to a browser's history ([ADR-0016](docs/adr/0016-browser-centric-view.md)).
+9. **Every record has one owner,** the browser that publishes it; only it writes the record's content. The one exception is removing history from Tazamun (HIS-8).
 
 ## Repository layout ([ADR-0004](docs/adr/0004-typescript-monorepo-stack.md))
 
@@ -83,10 +84,10 @@ From [SRS 6.5](<docs/srs/6. Other Requirements.md#65-known-limitations-and-open-
 - Losing both the passphrase and the recovery key, with no signed-in device, means lost data. No server-side recovery is possible by design ([ADR-0010](docs/adr/0010-usernames-and-recovery-key.md)).
 - A malicious server can withhold or roll back records, and can serve a backdoored dashboard.
 - Account-key rotation is manual (export, new account, import).
-- Bookmarks aren't kept in sync automatically in 1.0: users copy them or make one browser match another ([ADR-0015](docs/adr/0015-central-view-explicit-changes.md)).
-- No sync for data without extension APIs: Firefox bookmark tags and keywords, passwords, settings. Tab groups aren't synced at all, by choice (TAB-1).
+- Nothing is kept in sync automatically: users copy bookmarks or make one browser match another. Automatic sync isn't planned ([ADR-0016](docs/adr/0016-browser-centric-view.md)).
+- Nothing is published for data without extension APIs: Firefox bookmark tags and keywords, passwords, settings. Tab groups aren't published at all, by choice (TAB-1).
 - Record sizes and timing aren't padded, so traffic analysis can reveal activity patterns.
-- On mobile, only Firefox for Android, as a partial device: no history recording and no bookmarks there (no extension APIs), and background sync only while Android lets Firefox run ([ADR-0012](docs/adr/0012-firefox-for-android-in-1-0.md)). Chrome and Edge on Android can't run the extension.
+- On mobile, only Firefox for Android, as a partial device: no history recording and no bookmarks there (no extension APIs), and background updates only while Android lets Firefox run ([ADR-0012](docs/adr/0012-firefox-for-android-in-1-0.md)). Chrome and Edge on Android can't run the extension.
 - One account per browser profile (ACC-12). A server hosts many accounts; one browser profile connects to one of them. Several accounts in one browser means one profile each.
 - One server instance per `/data`, on local storage only (SQLite). No horizontal scaling and no high availability in 1.0 ([ADR-0007](docs/adr/0007-container-distribution.md)).
 - The browser's own address-bar autocomplete won't suggest pages visited only in other browsers (use `tz`) ([ADR-0005](docs/adr/0005-history-stored-in-extension.md)).
@@ -107,8 +108,8 @@ Pitfalls for one app or package live in that folder's `CLAUDE.md`. The sections 
 ### Extension (MV3, cross-browser, stores)
 - MV3 lifecycle, cross-browser differences and store publishing pitfalls are in [apps/extension/CLAUDE.md](apps/extension/CLAUDE.md).
 
-### Sync and merge
-- **Echo loops** (the opt-in bookmark sync after 1.0, and any future module that writes to the browser on its own): applying a remote change fires a local event, which looks like a new change, which gets pushed… Suppress echoes and verify the post-apply diff is empty. Explicit user actions don't need this: their result is a real local change and is published as one.
+### Publishing and merge
+- **Don't write to the browser when records are pulled** (rule 8). `apply` updates the local view only. An action's result is a real local change and is published like any other, so no echo suppression is needed; a module that changed the browser by itself would need it, which is one reason none does.
 - **Events are not truth:** events are lost while the extension is asleep or the browser is closed, and vendor sync can change bookmarks behind your back. Diff against the mirror or the published copy.
 - Save the last `seq` only **after** applying the batch, or a crash will skip records forever.
 - HLC pitfalls (clock skew, `HlcDriftError`, the stored format) are in [packages/core/CLAUDE.md](packages/core/CLAUDE.md#hlc).
@@ -116,14 +117,15 @@ Pitfalls for one app or package live in that folder's `CLAUDE.md`. The sections 
 - Don't put the merge in the server "for performance". See rule 1.
 
 ### History
-- **URL normalization decides whether history merges correctly.** It's format v1 in `packages/core` ([ADR-0013](docs/adr/0013-history-url-normalization.md)); its pitfalls are in [packages/core/CLAUDE.md](packages/core/CLAUDE.md#history-urls). Always go through `history.historyRecordKey`, and store the normalized URL in the payload.
+- **URL normalization decides how pages group across browsers** (and, today, which visits merge). It's format v1 in `packages/core` ([ADR-0013](docs/adr/0013-history-url-normalization.md)); its pitfalls are in [packages/core/CLAUDE.md](packages/core/CLAUDE.md#history-urls). Always go through `history.historyRecordKey`, and store the normalized URL in the payload.
+- **History is an archive and read-only towards browsers** (ADR-0016): never call `history.deleteUrl`, `addUrl`, `deleteRange` or `deleteAll`. Pages a browser drops on its own stay in Tazamun until retention expires them.
 - `history.search` with an empty `text` and `startTime: 0` caps results through `maxResults`. Page through by time windows for the import.
 - Never call `getVisits` for every URL during import; it's far too slow.
-- `onVisitRemoved` with `allHistory: true` means the user cleared everything. **Don't** forward that as 50,000 deletions (HIS-10).
+- `onVisitRemoved` with `allHistory: true` means the user cleared everything. **Don't** forward that as 50,000 deletions; ask (HIS-10). Chromium also reports pages it expires on its own through `onVisitRemoved`, so a removal counts only for pages this browser visited in the last 30 days.
 - Users visit sensitive sites. Exclusions, and leaving private windows out unless the user turned them on (off by default, ADR-0011), are Must requirements, not polish.
 
 ### Bookmarks
-- In 1.0 each browser publishes its own tree and Tazamun changes a browser's bookmarks only through explicit actions (BMK-5, BMK-6, BMK-10). Don't add anything that writes bookmarks when records are pulled; that's the opt-in sync after 1.0, under [ADR-0006](docs/adr/0006-bookmark-safety.md).
+- In 1.0 each browser publishes its own tree and Tazamun changes a browser's bookmarks only through explicit actions (BMK-5, BMK-6, BMK-10). Don't add anything that writes bookmarks when records are pulled; automatic sync isn't planned ([ADR-0016](docs/adr/0016-browser-centric-view.md)).
 - *Make this browser match another* is where data gets lost: compute the smallest set of changes (matching by root path, URL and title), show the counts, change nothing before the user confirms, and snapshot first (BMK-6, BMK-7).
 - A browser's vendor sync (Chrome Sync, Firefox Sync) carries Tazamun's changes to its other profiles like any edit. Copying the same folder into two profiles that vendor sync links duplicates it; say so where the copy is offered.
 - Bulk operations (import, "sort by name", deleting a big folder) fire bursts of events in no guaranteed order. Debounce and diff the whole tree.

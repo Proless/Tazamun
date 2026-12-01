@@ -1,6 +1,6 @@
 # 0014. History merge: visit union with a deletion watermark
 
-- Status: Accepted
+- Status: Superseded by [0016](0016-browser-centric-view.md)
 - Date: 2026-11-30
 
 ## Context

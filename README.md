@@ -2,18 +2,18 @@
 
 **One extension, one account, and one place for your browser data across Chrome, Edge and Firefox. End-to-end encrypted and self-hostable.**
 
-Tazamun shows the **tabs, history, bookmarks and extension list** of all your browsers, from different vendors, in one place: in each browser and in a web dashboard. It changes a browser only when you ask: open a tab here, copy bookmarks into this browser, delete a page from its history. It replaces a separate tab manager, history tool and bookmark tool, each with its own account. Your data is encrypted on your devices; the server only ever stores ciphertext, and you can run that server yourself.
+Tazamun shows the **tabs, history, bookmarks and extension list** of all your browsers, from different vendors, in one place: in each browser and in a web dashboard. Pick a browser and see what it has, or search the history of all of them at once. It never syncs browsers behind your back; it changes one only when you ask, in that browser: open another browser's tabs here, copy bookmarks in, open a store page for a missing extension. It replaces a separate tab manager, history tool and bookmark tool, each with its own account. Your data is encrypted on your devices; the server only ever stores ciphertext, and you can run that server yourself.
 
-> **Status:** early development. P0 (foundations) and the P1 features (server, sync engine, accounts, tabs) are built; P1 is in its week of daily use. History (P2) is in progress: it syncs, search is next. See the [roadmap](docs/roadmap.md).
+> **Status:** early development. P0 (foundations) and the P1 features (server, sync engine, accounts, tabs) are built; P1 is in its week of daily use. History (P2) is in progress: browsers publish it; search is next. See the [roadmap](docs/roadmap.md).
 
 ## How it works
 
 - A browser extension on each device publishes its data as small records and encrypts each record before it leaves the browser.
 - A small server stores the encrypted records and hands out changes. It can't read or merge them.
-- Each device downloads changes, decrypts them and merges them locally into its view of every browser. A Hybrid Logical Clock decides which edit is newest. Nothing is written into the browser unless you start an action there.
+- Each device downloads changes, decrypts them and updates its view of every browser. Every record belongs to the browser that published it, and a Hybrid Logical Clock decides which version is newest. Nothing is written into a browser unless you start an action there.
 - A web dashboard, served by the same server, decrypts your data in the browser so you can see everything in one place.
 
-Details: [architecture](<docs/srs/2. Overall Description.md#22-architecture>), [sync model](<docs/srs/2. Overall Description.md#23-sync-model>), [security](<docs/srs/5. Other Nonfunctional Requirements.md#52-security-requirements>).
+Details: [architecture](<docs/srs/2. Overall Description.md#22-architecture>), [publishing model](<docs/srs/2. Overall Description.md#23-publishing-model>), [security](<docs/srs/5. Other Nonfunctional Requirements.md#52-security-requirements>).
 
 ## Repository
 
@@ -22,7 +22,7 @@ Details: [architecture](<docs/srs/2. Overall Description.md#22-architecture>), [
 | [packages/core](packages/core/README.md) | Shared library: Hybrid Logical Clock, record schemas, encryption. Merge functions and the API client follow in P1. |
 | `packages/ui` | Shared Vue components (planned) |
 | [apps/extension](apps/extension/README.md) | Browser extension for Chrome, Edge and Firefox, built with WXT and Vue (scaffold; onboarding and sync are next) |
-| [apps/server](apps/server/README.md) | Sync server: HTTP API, accounts, encrypted record storage. Built on Hono and `node:sqlite`. Serves the dashboard from P3. |
+| [apps/server](apps/server/README.md) | Server: HTTP API, accounts, encrypted record storage. Built on Hono and `node:sqlite`. Serves the dashboard from P3. |
 | `apps/dashboard` | Web dashboard (planned, P3) |
 | [deploy](deploy/README.md) | Docker image, Compose files, reverse-proxy examples. To run a server: [self-hosting guide](docs/guides/self-hosting.md). |
 | [docs](docs/README.md) | Requirements (SRS) and architecture decisions (ADRs) |

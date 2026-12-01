@@ -9,7 +9,7 @@
 ## SRS sections
 
 1. [Introduction](<srs/1. Introduction.md>): purpose, product vision, scope, definitions
-2. [Overall Description](<srs/2. Overall Description.md>): architecture, sync model, users, environment, constraints
+2. [Overall Description](<srs/2. Overall Description.md>): architecture, publishing model, users, environment, constraints
 3. [Software Features](<srs/3. Software Features.md>): functional requirements per feature
 4. [External Interface Requirements](<srs/4. External Interface Requirements.md>): UI, browser APIs, HTTP API and record envelope
 5. [Other Nonfunctional Requirements](<srs/5. Other Nonfunctional Requirements.md>): performance, security, privacy, reliability

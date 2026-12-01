@@ -38,7 +38,7 @@ Use [`docker-compose.yml`](../../deploy/compose/docker-compose.yml). It publishe
 
 - forward `https://<your domain>` to `http://127.0.0.1:8080`,
 - set `X-Forwarded-For` and `X-Forwarded-Proto` (the Compose file sets `TAZAMUN_TRUST_PROXY=true`, so rate limits apply per client and not per proxy),
-- accept request bodies of **at least 2 MB**. nginx's default of 1 MB breaks syncing with `413` errors.
+- accept request bodies of **at least 2 MB**. nginx's default of 1 MB makes publishing fail with `413` errors.
 
 Ready-made examples are in [`deploy/proxy/`](../../deploy/proxy/): a [Caddyfile](../../deploy/proxy/Caddyfile), an [nginx server block](../../deploy/proxy/nginx.conf), and [Traefik labels](../../deploy/proxy/docker-compose.traefik.yml) to layer on top of the Compose file.
 
@@ -72,7 +72,7 @@ One server hosts any number of accounts. Each person creates their own account w
    - `open`: anyone who can reach the server can create an account. Use it only on a private network.
    - `closed`: no new accounts, for example once everyone has joined. Existing accounts keep working.
 2. **Size the quota.** `TAZAMUN_STORAGE_QUOTA_MB` limits each account (default 200 MiB). Tabs and the extension list stay under 1 MB, bookmarks about 3 MB for 5,000 of them, and a year of history 30–60 MB. Plan disk space for the number of accounts times what they actually use (`accounts list` shows it), not times the quota.
-3. **Tell people what you can see.** You can't read tabs, history or bookmarks, but you can see usernames and account IDs, device names (they are stored in plaintext, [ADR-0009](../adr/0009-device-names-and-key-storage.md)), browser families and versions, how much each account stores, when it last synced, and IP addresses in proxy logs.
+3. **Tell people what you can see.** You can't read tabs, history or bookmarks, but you can see usernames and account IDs, device names (they are stored in plaintext, [ADR-0009](../adr/0009-device-names-and-key-storage.md)), browser families and versions, how much each account stores, when each device was last seen, and IP addresses in proxy logs.
 4. **Removing someone:** `tazamun accounts list` shows each account's ID next to its username. `accounts delete <id> --yes` deletes the account, its devices and its data, after writing a backup.
 
 Nobody, including you, can reset a forgotten passphrase. If someone forgets theirs and has no browser still signed in, their data is lost. The fix is a new account (send a new invite) and an `accounts delete` of the old one.
@@ -109,7 +109,7 @@ docker compose run --rm --no-deps tazamun restore /data/backups/restore.db
 docker compose start tazamun
 ```
 
-`restore` checks the backup with `PRAGMA integrity_check` first, and saves the current database as `pre-restore-<time>.db` before replacing it. Changes made after the backup was taken are lost on the server at first, but devices keep their local data: the restore gives the data a new generation, and each device that syncs afterwards sends back what it has that the backup lacks (ENG-16). Records from a device that is never used again stay lost.
+`restore` checks the backup with `PRAGMA integrity_check` first, and saves the current database as `pre-restore-<time>.db` before replacing it. Changes made after the backup was taken are lost on the server at first, but devices keep their local data: the restore gives the data a new generation, and each device that connects afterwards sends back what it has that the backup lacks (ENG-16). Records from a device that is never used again stay lost.
 
 ## Upgrades
 
@@ -118,7 +118,7 @@ docker compose pull
 docker compose up -d
 ```
 
-On start, the server backs up the database to `/data/backups/pre-migrate-<from>-<to>.db`, then migrates it. Clients keep syncing. To go back to an older image, restore that pre-migration backup with the older image; a server refuses to open a database newer than itself.
+On start, the server backs up the database to `/data/backups/pre-migrate-<from>-<to>.db`, then migrates it. Clients keep working. To go back to an older image, restore that pre-migration backup with the older image; a server refuses to open a database newer than itself.
 
 ## Troubleshooting
 
@@ -126,7 +126,7 @@ On start, the server backs up the database to `/data/backups/pre-migrate-<from>-
 | ------- | ------------- |
 | `The data directory /data is not writable` | A bind-mounted host directory isn't owned by UID 10001. Run `chown -R 10001:10001` on it, or use a named volume. |
 | `TAZAMUN_PUBLIC_URL must use https://` | The server only runs with an `https://` public URL. The Compose files build it from `TAZAMUN_DOMAIN`. |
-| Sync fails with `413` | The reverse proxy limits bodies below 2 MB. Raise it (nginx: `client_max_body_size 4m;`). |
+| Publishing fails with `413` | The reverse proxy limits bodies below 2 MB. Raise it (nginx: `client_max_body_size 4m;`). |
 | Everyone gets `RATE_LIMITED` at once | The server sees the proxy's IP for every client. Make sure the proxy sets `X-Forwarded-For` and `TAZAMUN_TRUST_PROXY=true` is set. |
 | Caddy can't get a certificate | DNS for `TAZAMUN_DOMAIN` doesn't point at this machine yet, or ports 80/443 are blocked. `docker compose logs caddy` says which. |
 | Container is `unhealthy` | `docker compose logs tazamun` shows why the server isn't answering. |

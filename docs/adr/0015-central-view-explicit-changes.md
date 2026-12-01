@@ -1,6 +1,6 @@
 # 0015. A central view of every browser; changes to a browser are explicit
 
-- Status: Accepted
+- Status: Accepted; decisions 4–6 superseded by [0016](0016-browser-centric-view.md)
 - Date: 2026-11-30
 
 ## Context

@@ -1,6 +1,6 @@
 # 0005. Synced history lives in Tazamun, not in native browser history
 
-- Status: Accepted
+- Status: Accepted; deletions in browsers' history (HIS-9) removed by [0016](0016-browser-centric-view.md)
 - Date: 2026-11-24
 
 ## Context
