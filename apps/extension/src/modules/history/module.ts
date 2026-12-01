@@ -61,6 +61,8 @@ export const HISTORY_DEBOUNCE_MS = 2_000;
  * import's time.
  */
 export const IMPORT_PAUSE_MS = 250;
+/** HIS-12: records per transaction when the search index is rebuilt from the mirror. */
+export const REBUILD_BATCH = 2_000;
 /** HIS-3, PERF-3: history entries per import run. */
 export const IMPORT_CHUNK = 1_000;
 /** HIS-4: pages per capture run; far more than anyone visits between two runs. */
@@ -266,16 +268,31 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
   /**
    * HIS-12: build the index from the mirror when it's missing, from an older format, or another
    * account's (the engine clears its mirror for a new account). Once per account and format.
+   * In batches of REBUILD_BATCH records in ID order, each its own transaction, saving where it
+   * got to: 100,000 entries take 40 s in Firefox, and Firefox may stop the event page midway. An
+   * interrupted rebuild continues after its last batch on the next run.
    */
   async #ensureIndex(ctx: DetectContext<schema.HistoryData>): Promise<void> {
     const index = await this.#searchIndex();
-    if (await index.isCurrent(ctx.accountId)) return;
-    const entries = [];
-    for (const record of await ctx.mirror.all()) {
-      const entry = entryFor(record);
-      if (entry !== undefined) entries.push(entry);
+    const state = await index.buildState(ctx.accountId);
+    if (state.status === 'current') return;
+    if (state.status === 'missing') await index.startBuild(ctx.accountId);
+    const after = state.status === 'building' ? state.lastId : undefined;
+    const records = (await ctx.mirror.all())
+      .filter((r) => after === undefined || r.id > after)
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    for (let i = 0; i < records.length; i += REBUILD_BATCH) {
+      const batch = records.slice(i, i + REBUILD_BATCH);
+      const last = batch.at(-1);
+      if (last === undefined) continue;
+      const entries = [];
+      for (const record of batch) {
+        const entry = entryFor(record);
+        if (entry !== undefined) entries.push(entry);
+      }
+      await index.addBatch(entries, last.id);
     }
-    await index.rebuild(ctx.accountId, entries);
+    await index.finishBuild(ctx.accountId);
   }
 
   #searchIndex(): Promise<SearchIndex> {
