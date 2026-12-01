@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@vitest/browser-playwright": "^5.1.1",
+    "@vitest/browser-playwright": "^5.1.2",
     "fast-check": "^4.11.0",
     "playwright": "^1.65.1"
   },
