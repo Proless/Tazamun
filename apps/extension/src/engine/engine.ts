@@ -110,7 +110,16 @@ interface RunContext {
   /** ENG-15, set by the info step when the skew is over the warning threshold. */
   clockSkewMs: number | undefined;
   updateRequired: boolean;
+  /**
+   * The `seq` the server gave each record this run pushed, by collection and ID. A pulled record
+   * with the same `seq` is exactly the version this device sent; it's skipped, not decrypted and
+   * merged again (PERF-3: during an import, half of a run's pull was its own pushes).
+   */
+  readonly pushed: Map<string, number>;
 }
+
+/** The key of a record in `RunContext.pushed`. */
+const pushedKey = (collection: string, id: string) => `${collection}\u0000${id}`;
 
 export class SyncEngine {
   readonly #deps: EngineDeps;
@@ -193,6 +202,7 @@ export class SyncEngine {
       clockWarning: false,
       clockSkewMs: undefined,
       updateRequired: false,
+      pushed: new Map(),
     };
     try {
       const owner = `${session.serverUrl} ${session.accountId}`;
@@ -290,7 +300,7 @@ export class SyncEngine {
     for (const batch of planBatches(entries)) {
       const collection = batch[0]?.collection;
       if (collection === undefined) continue;
-      await ctx.client.push(
+      const stored = await ctx.client.push(
         collection,
         batch.map((e) => ({
           id: e.id,
@@ -298,6 +308,7 @@ export class SyncEngine {
           ...(e.expiresAt === undefined ? {} : { expiresAt: e.expiresAt }),
         })),
       );
+      for (const r of stored) ctx.pushed.set(pushedKey(collection, r.id), r.seq);
       await this.#deps.store.commit({
         outboxConfirm: batch.map((e) => ({ collection: e.collection, id: e.id, rev: e.rev })),
       });
@@ -382,8 +393,11 @@ export class SyncEngine {
     let cursor = since;
     for (;;) {
       const page = await ctx.client.pull(name, cursor);
-      const records = page.records.map((r) => ({ id: r.id, payload: r.payload }));
-      for (const r of records) seen.add(r.id);
+      for (const r of page.records) seen.add(r.id);
+      // This run's own pushes come back too; the mirror already holds exactly that version.
+      const records = page.records
+        .filter((r) => ctx.pushed.get(pushedKey(name, r.id)) !== r.seq)
+        .map((r) => ({ id: r.id, payload: r.payload }));
       await this.#processRemote(ctx, module, key, records, {
         collections: { [name]: { lastSeq: page.nextSince } },
       });

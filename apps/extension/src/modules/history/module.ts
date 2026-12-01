@@ -54,6 +54,13 @@ import { initialState, loadState, saveState, type HistoryState } from './state.t
 
 /** Visits come in bursts (redirects, a page and its frames); also the pause between import chunks. */
 export const HISTORY_DEBOUNCE_MS = 2_000;
+/**
+ * PERF-3: the pause between import chunks. Long enough for the browser to stay responsive (each
+ * chunk is mostly waiting on IndexedDB, crypto and the network), short enough that the pause
+ * doesn't dominate: measured at 50,000 entries in Chromium, a 2 s pause was more than half the
+ * import's time.
+ */
+export const IMPORT_PAUSE_MS = 250;
 /** HIS-3, PERF-3: history entries per import run. */
 export const IMPORT_CHUNK = 1_000;
 /** HIS-4: pages per capture run; far more than anyone visits between two runs. */
@@ -86,7 +93,7 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
   readonly debounceMs = HISTORY_DEBOUNCE_MS;
   readonly #browser: WxtBrowser;
   readonly #now: () => number;
-  #notify: (() => void) | undefined;
+  #notify: ((delayMs?: number) => void) | undefined;
   #listening = false;
   /** The cursors and queue entries of the last detect, settled once the engine committed. */
   #pending: Pending | undefined;
@@ -205,7 +212,7 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
     await saveState(this.#browser, state);
     await this.#private.consume(pending.privateVisits);
     // HIS-3: the next chunk after the debounce, not in this run, so the browser stays responsive.
-    if (!state.import.done) this.#notify?.();
+    if (!state.import.done) this.#notify?.(IMPORT_PAUSE_MS);
   }
 
   /**
@@ -280,7 +287,7 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
    * `onVisited` only schedules a run. The `history` API exists only once the optional permission
    * is granted, so the listener is added then too, without waiting for a restart.
    */
-  watch(notify: () => void): void {
+  watch(notify: (delayMs?: number) => void): void {
     this.#notify = notify;
     this.#listen();
     // HIS-5: private windows aren't in the browser's history; their page loads come from tabs.
@@ -303,7 +310,7 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
   }
 
   /** Queue a private page load, only if history and its private switch are on (PRIV-1). */
-  async #queuePrivate(tab: UpdatedTab, notify: () => void): Promise<void> {
+  async #queuePrivate(tab: UpdatedTab, notify: (delayMs?: number) => void): Promise<void> {
     const settings = await getSettings(this.#browser);
     if (!settings.modules.history || !settings.includePrivate.history || tab.url === undefined) {
       return;
@@ -328,7 +335,7 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
 
   async #onDeleted(
     removed: { allHistory: boolean; urls?: string[] | undefined },
-    notify: () => void,
+    notify: (delayMs?: number) => void,
   ): Promise<void> {
     const settings = await getSettings(this.#browser);
     if (!settings.modules.history) return;
@@ -431,25 +438,51 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
       endTime: window.end,
       maxResults: IMPORT_CHUNK,
     });
-    let oldest = window.end;
+    let imported = 0;
     for (const item of items) {
       if (item.url === undefined || item.lastVisitTime === undefined) continue;
       const time = Math.floor(item.lastVisitTime);
-      oldest = Math.min(oldest, time);
+      // The page's last visit is after this window: it was imported with the window holding it,
+      // or the capture has it (visited after the import began). Chrome reports these here too,
+      // because an older visit falls in this window.
+      if (time >= window.end) continue;
+      imported++;
       out.push({
         url: item.url,
         title: item.title ?? '',
         visits: [{ time, transition: IMPORTED_TRANSITION }],
       });
     }
-    const entries = window.entries + items.length;
-    // A short chunk means the window is exhausted. Otherwise continue below the oldest entry,
-    // including its millisecond (entries sharing it may be cut off); repeats are merged away.
-    const next = oldest + 1 < window.end ? oldest + 1 : oldest;
-    if (items.length < IMPORT_CHUNK || next <= window.start || next >= window.end) {
-      return { ...window, end: window.start, entries, done: true };
-    }
+    const entries = window.entries + imported;
+    // A short chunk means the window is exhausted.
+    if (items.length < IMPORT_CHUNK) return { ...window, end: window.start, entries, done: true };
+    // Otherwise continue below the last result's newest visit in the window (results come newest
+    // first by that visit), including its millisecond: entries sharing it may be cut off, and
+    // repeats are merged away.
+    const edge = await this.#newestVisitIn(api, items.at(-1), window);
+    if (edge === undefined) return { ...window, end: window.start, entries, done: true };
+    const next = edge + 1 < window.end ? edge + 1 : edge;
+    if (next <= window.start) return { ...window, end: window.start, entries, done: true };
     return { ...window, end: next, entries, done: false };
+  }
+
+  /**
+   * A search result's newest visit within the import window. Its `lastVisitTime` is that visit
+   * when it's before the window's end; otherwise the page was visited again later, and one
+   * `getVisits` call (one per chunk at most, HIS-3) finds the visit in the window.
+   */
+  async #newestVisitIn(
+    api: HistoryApi,
+    item: { url?: string | undefined; lastVisitTime?: number | undefined } | undefined,
+    window: HistoryState['import'],
+  ): Promise<number | undefined> {
+    if (item?.lastVisitTime === undefined || item.url === undefined) return undefined;
+    const last = Math.floor(item.lastVisitTime);
+    if (last < window.end) return last;
+    const inWindow = (await api.getVisits({ url: item.url }))
+      .map((v) => (v.visitTime === undefined ? undefined : Math.floor(v.visitTime)))
+      .filter((t): t is number => t !== undefined && t >= window.start && t < window.end);
+    return inWindow.length === 0 ? undefined : Math.max(...inWindow);
   }
 }
 

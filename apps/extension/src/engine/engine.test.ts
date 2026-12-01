@@ -396,6 +396,31 @@ describe('SyncEngine', () => {
     expect(server.collection('tabs').get('dev_N')?.seq).toBe(1);
   });
 
+  it('skips its own pushes when they come back in the same run, but not others’ (PERF-3)', async () => {
+    const server = new FakeServer();
+    const a = device(server, 'dev_A');
+    const b = device(server, 'dev_B');
+    const merged: string[] = [];
+    const original = a.module.merge.bind(a.module);
+    a.module.merge = (local, remote) => {
+      merged.push(remote.hlc);
+      return original(local, remote);
+    };
+    a.module.browser = tabsWith('https://example.org/');
+    await a.engine.sync('local-change');
+    expect(merged).toEqual([]);
+    // Its cursor moved past its own record: the next run pulls nothing.
+    const requests = server.requests.length;
+    await a.engine.sync('alarm');
+    expect(server.requests.slice(requests).filter((r) => r.includes('/collections/'))).toEqual([]);
+
+    b.module.browser = tabsWith('https://b.example/');
+    await b.engine.sync('local-change');
+    await a.engine.sync('alarm');
+    expect(merged).toHaveLength(1);
+    expect(await mirrored(a, 'dev_B')).toBeDefined();
+  });
+
   it('leaves a module that is not available here alone: no detect, pull or retire (MOB-2, MOB-6)', async () => {
     const server = new FakeServer();
     const a = device(server, 'dev_A');

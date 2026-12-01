@@ -9,7 +9,7 @@ import type { DetectContext } from '../../engine/module.ts';
 import { MemoryStore } from '../../engine/store.ts';
 import { FakeServer } from '../../engine/testing.ts';
 import { IMPORTED_TRANSITION } from './changes.ts';
-import { HistoryModule, IMPORT_CHUNK } from './module.ts';
+import { HistoryModule, IMPORT_CHUNK, IMPORT_PAUSE_MS } from './module.ts';
 import { readQueue } from './private.ts';
 import { openSearchIndex } from './search-index.ts';
 import {
@@ -59,6 +59,8 @@ function installFakeHistory(): void {
     };
   }
   fakeBrowser.permissions.onAdded.addListener = () => undefined;
+  // Like Chrome (checked in a real browser): pages with a visit in the range, newest first by
+  // that visit, but `lastVisitTime` is the page's newest visit overall, which can be later.
   fakeBrowser.history.search = ((query: {
     startTime?: number;
     endTime?: number;
@@ -66,16 +68,22 @@ function installFakeHistory(): void {
   }) => {
     const start = query.startTime ?? 0;
     const end = query.endTime ?? Number.POSITIVE_INFINITY;
-    const latest = new Map<string, FakeVisit>();
+    const inRange = new Map<string, FakeVisit>();
+    const newest = new Map<string, FakeVisit>();
     for (const v of visits) {
+      const seen = newest.get(v.url);
+      if (seen === undefined || v.time > seen.time) newest.set(v.url, v);
       if (v.time < start || v.time >= end) continue;
-      const seen = latest.get(v.url);
-      if (seen === undefined || v.time > seen.time) latest.set(v.url, v);
+      const matched = inRange.get(v.url);
+      if (matched === undefined || v.time > matched.time) inRange.set(v.url, v);
     }
-    const items = [...latest.values()]
+    const items = [...inRange.values()]
       .sort((a, b) => b.time - a.time)
       .slice(0, query.maxResults ?? 100)
-      .map((v) => ({ id: v.url, url: v.url, title: v.title, lastVisitTime: v.time + 0.25 }));
+      .map((v) => {
+        const last = newest.get(v.url) ?? v;
+        return { id: v.url, url: v.url, title: last.title, lastVisitTime: last.time + 0.25 };
+      });
     return Promise.resolve(items);
   }) as never;
   fakeBrowser.history.getVisits = ((details: { url: string }) =>
@@ -107,8 +115,10 @@ function setup(server: FakeServer, deviceId: string, now: () => number = () => N
   const index = freshIndex();
   const module = new HistoryModule(browser, now, () => index);
   let notified = 0;
-  module.watch(() => {
+  const delays: (number | undefined)[] = [];
+  module.watch((delayMs) => {
     notified++;
+    delays.push(delayMs);
   });
   const engine = new SyncEngine({
     store,
@@ -129,7 +139,7 @@ function setup(server: FakeServer, deviceId: string, now: () => number = () => N
     now: () => Date.now(),
     random: () => 0.5,
   });
-  return { store, module, engine, index, notified: () => notified };
+  return { store, module, engine, index, notified: () => notified, delays };
 }
 
 /** The ID of `deviceId`'s record for `url` (HIS-1, ADR-0016). */
@@ -171,6 +181,8 @@ describe('history import (HIS-3, PERF-3)', () => {
     await a.engine.sync('startup');
     expect(server.collection('history').size).toBe(IMPORT_CHUNK);
     expect(a.notified()).toBe(1);
+    // PERF-3: the next chunk after a short pause, not the 2 s change debounce.
+    expect(a.delays).toEqual([IMPORT_PAUSE_MS]);
     expect(importProgress(await loadState(browser))?.done).toBe(false);
 
     for (let run = 0; run < 5 && importProgress(await loadState(browser))?.done !== true; run++) {
@@ -191,6 +203,30 @@ describe('history import (HIS-3, PERF-3)', () => {
     await a.engine.sync('alarm');
     expect(server.seq).toBe(seq);
     expect(a.notified()).toBe(notified);
+  });
+
+  it('reads each page once, at its last visit, when pages were visited in many windows (PERF-3)', async () => {
+    const server = new FakeServer();
+    const pages = IMPORT_CHUNK * 2 + 300;
+    // Every page was visited twice, far apart, so each turns up in two parts of the import window.
+    for (let i = 0; i < pages; i++) {
+      visit(`https://example.org/p/${String(i)}`, NOW - 1000 - i * 60_000);
+      visit(`https://example.org/p/${String(i)}`, NOW - 60 * DAY_MS - i * 60_000);
+    }
+    const a = setup(server, 'dev_A');
+    await a.engine.sync('startup');
+    for (let run = 0; run < 10 && importProgress(await loadState(browser))?.done !== true; run++) {
+      await a.engine.sync('local-change');
+    }
+    const progress = importProgress(await loadState(browser));
+    expect(progress?.done).toBe(true);
+    // The entry at each chunk's cut-off millisecond is read again on purpose: one per chunk.
+    expect(progress?.entries).toBeGreaterThanOrEqual(pages);
+    expect(progress?.entries).toBeLessThanOrEqual(pages + Math.ceil(pages / IMPORT_CHUNK));
+    expect(server.collection('history').size).toBe(pages);
+    expect((await record(a.store, 'https://example.org/p/7'))?.visits).toEqual([
+      { time: NOW - 1000 - 7 * 60_000, transition: IMPORTED_TRANSITION },
+    ]);
   });
 
   it('uses the number of days from the settings', async () => {
