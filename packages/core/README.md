@@ -7,10 +7,10 @@ The shared library of Tazamun: everything that the extension, the dashboard and 
 | `hlc` | Done | Hybrid Logical Clock: orders edits across devices (ENG-7, [ADR-0003](../../docs/adr/0003-sync-protocol-records-hlc.md)) |
 | `schema` | Done for `tabs`, `history`, `extensions` | Wire format of the HTTP API (records, plus account, session, key, device and info bodies and the error codes), and decrypted payload schemas per collection (zod) ([SRS 4.4](<../../docs/srs/4. External Interface Requirements.md#44-communications-interfaces>)). `bookmarks` follows in P4. |
 | `crypto` | Done | Argon2id key derivation, account-key wrapping, the recovery key (format, HKDF derivation, its own wrap; [ADR-0010](../../docs/adr/0010-usernames-and-recovery-key.md)), HKDF collection keys, AES-GCM payload encryption with AAD, keyed history IDs ([SRS 5.2](<../../docs/srs/5. Other Nonfunctional Requirements.md#52-security-requirements>), [ADR-0008](../../docs/adr/0008-crypto-implementation.md)) |
-| `history` | Record IDs done | URL normalization format v1 and history record IDs (HIS-1, [ADR-0013](../../docs/adr/0013-history-url-normalization.md)), and `historyExpiry` for retention (HIS-7). The visit merge is `merge.mergeHistory`. |
+| `history` | Record IDs done | URL normalization format v1 ([ADR-0013](../../docs/adr/0013-history-url-normalization.md)) and history record IDs, one per browser and page (HIS-1, [ADR-0016](../../docs/adr/0016-browser-centric-view.md)), and `historyExpiry` for retention (HIS-7). The merge is `merge.mergeHistory`. |
 | `api` | Done | Typed client for the HTTP API: every response validated with the `schema` bodies, typed `ApiError` (stable code, `retryAfter`) and `NetworkError`; client version check against `minClientVersion` |
 | `account` | Done | Create, connect, recover and unlock flows, and making a new recovery key (ACC-1…3, ACC-5, ACC-7, ACC-8, SEC-5), username rules (ACC-13), server URL rules, passphrase length and strength estimate (ACC-4) |
-| `merge` | `lastWriterWins`, `mergeHistory` done | Pure merge functions (rule 3, REL-6): whole-record last writer wins by HLC for records owned by one device (tabs, extensions), property-tested for commutativity, associativity and idempotence; `canonicalJson` and `jsonEqual` for change detection. `mergeHistory`: union of visits capped at 50, with deletions as a `clearedAt` watermark (HIS-2, HIS-8, [ADR-0014](../../docs/adr/0014-history-merge-and-deletion-watermark.md)), property-tested the same way. Bookmarks (P4) follow. |
+| `merge` | `lastWriterWins`, `mergeHistory` done | Pure merge functions (rule 3, REL-6): whole-record last writer wins by HLC for records owned by one device (tabs, extensions), property-tested for commutativity, associativity and idempotence; `canonicalJson` and `jsonEqual` for change detection. `mergeHistory`: the newer version of a browser's record stands, with the latest removal time (`clearedAt`) kept and visits up to it dropped (HIS-2, HIS-8, [ADR-0016](../../docs/adr/0016-browser-centric-view.md)), property-tested the same way; `withVisits` adds a browser's new visits to its record. Bookmarks (P4) follow. |
 
 ## Usage
 
@@ -59,9 +59,10 @@ const address = { accountId, collection: 'tabs', recordId: deviceId };
 const payload = await tzCrypto.encryptPayload(key, address, schemaPayload);
 const decrypted = await tzCrypto.decryptPayload(key, address, payload); // DecryptError if moved or tampered
 
-// History record IDs (HIS-1): normalizes the URL, then derives its keyed ID. Store `url` in the
-// payload. Throws history.HistoryUrlError for schemes history doesn't accept.
-const { id, url } = await history.historyRecordKey(await keys.historyIdKey(), tab.url);
+// History record IDs (HIS-1): normalizes the URL, then derives the keyed ID of this browser's
+// record for it. Store `url` in the payload. Throws history.HistoryUrlError for schemes history
+// doesn't accept.
+const { id, url } = await history.historyRecordKey(await keys.historyIdKey(), deviceId, tab.url);
 ```
 
 `deriveMasterKeys` takes about 0.5–1 s on purpose. Call it at sign-in and unlock only.

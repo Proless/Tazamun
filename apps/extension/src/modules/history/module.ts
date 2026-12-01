@@ -1,7 +1,9 @@
 /**
- * The history module (SRS 3.4, HIS-1…4, ADR-0005). One record per normalized URL, keyed with the
- * account's ID key, merged by visit union (`merge.mergeHistory`). Synced history is kept in the
- * mirror and never written into the browser's own history (HIS-6): `apply` is empty.
+ * The history module (SRS 3.4, HIS-1…4, ADR-0005, ADR-0016). Each browser publishes one record
+ * per page it visited, keyed with the account's ID key from its device ID and the normalized URL,
+ * holding only its own visits. The newer version of a record stands, with the latest removal time
+ * kept (`merge.mergeHistory`). Other browsers' history is kept in the mirror; Tazamun never writes
+ * to the browser's own history (HIS-6): `apply` is empty.
  *
  * Each run reads the browser from two cursors (`state.ts`), moved only after the engine committed
  * what they produced (`detectCommitted`):
@@ -71,10 +73,10 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
       (await loadState(this.#browser, scope)) ?? initialState(scope, this.#now(), importDays);
 
     const entries: BrowserVisits[] = [];
-    const captureFrom = await this.#capture(api, state.captureFrom, ctx.deviceId, entries);
+    const captureFrom = await this.#capture(api, state.captureFrom, entries);
     const imported = state.import.done
       ? state.import
-      : await this.#importChunk(api, state.import, ctx.deviceId, entries);
+      : await this.#importChunk(api, state.import, entries);
 
     // HIS-5, PRIV-1: private-window visits only while the user includes them; otherwise drop any
     // that were queued before the switch went off.
@@ -86,7 +88,7 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
         entries.push({
           url: v.url,
           title: v.title,
-          visits: [{ deviceId: ctx.deviceId, time: v.time, transition: 'link', private: true }],
+          visits: [{ time: v.time, transition: 'link', private: true }],
         });
       }
     } else {
@@ -178,12 +180,7 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
   }
 
   /** HIS-4: visits at or after `from`. Returns the new cursor. */
-  async #capture(
-    api: HistoryApi,
-    from: number,
-    deviceId: string,
-    out: BrowserVisits[],
-  ): Promise<number> {
+  async #capture(api: HistoryApi, from: number, out: BrowserVisits[]): Promise<number> {
     let cursor = from;
     const items = await api.search({ text: '', startTime: from, maxResults: CAPTURE_MAX_RESULTS });
     for (const item of items) {
@@ -194,7 +191,6 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
         const time = Math.floor(visit.visitTime);
         if (time < from) continue;
         visits.push({
-          deviceId,
           time,
           transition: visit.transition,
         });
@@ -210,7 +206,6 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
   async #importChunk(
     api: HistoryApi,
     window: HistoryState['import'],
-    deviceId: string,
     out: BrowserVisits[],
   ): Promise<HistoryState['import']> {
     const items = await api.search({
@@ -227,7 +222,7 @@ export class HistoryModule implements SyncModule<schema.HistoryData> {
       out.push({
         url: item.url,
         title: item.title ?? '',
-        visits: [{ deviceId, time, transition: IMPORTED_TRANSITION }],
+        visits: [{ time, transition: IMPORTED_TRANSITION }],
       });
     }
     const entries = window.entries + items.length;

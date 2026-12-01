@@ -330,7 +330,10 @@ export class SyncEngine {
       const full =
         (state.lastSyncAt !== undefined && now - state.lastSyncAt > FULL_RECONCILE_AFTER_MS) ||
         top < state.lastSeq;
-      if (versionChanged) await this.#retryHeld(ctx, module);
+      if (versionChanged) {
+        await this.#dropUnreadable(ctx, module);
+        await this.#retryHeld(ctx, module);
+      }
       if (restored) await this.#pull(ctx, module, 0, 'restored');
       else if (full) await this.#pull(ctx, module, 0, 'reconcile');
       else if (top > state.lastSeq) await this.#pull(ctx, module, state.lastSeq, 'incremental');
@@ -470,6 +473,38 @@ export class SyncEngine {
       mirrorPut,
       outboxPut,
       meta: { ...meta, clock: hlc.serialize(ctx.clock) },
+    });
+  }
+
+  /**
+   * After an update: records in the mirror that this version can no longer read (a collection's
+   * schema version went up without a migration for the old one, as history's did with ADR-0016)
+   * would linger in the view forever, since the server never sends them again. Drop them as local
+   * deletions, without pushing anything. Records waiting in the outbox stay for the push.
+   */
+  async #dropUnreadable(ctx: RunContext, module: AnyModule): Promise<void> {
+    const name = module.collection.name;
+    const pending = new Set(
+      (await this.#deps.store.listOutbox()).filter((e) => e.collection === name).map((e) => e.id),
+    );
+    const unreadable = (await this.#deps.store.listMirror(name)).filter(
+      (e) =>
+        e.payload !== undefined &&
+        !pending.has(e.id) &&
+        schema.decodePayload(module.collection, e.payload).status === 'invalid',
+    );
+    if (unreadable.length === 0) return;
+    ctx.clock = hlc.tick(ctx.clock, this.#deps.now());
+    const stamp = hlc.serialize(ctx.clock);
+    await module.apply(
+      unreadable.map((e) => ({
+        id: e.id,
+        payload: schema.tombstonePayload(module.collection, stamp),
+      })),
+    );
+    await this.#deps.store.commit({
+      mirrorDelete: unreadable.map((e) => ({ collection: name, id: e.id })),
+      meta: { clock: stamp },
     });
   }
 

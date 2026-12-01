@@ -1,21 +1,22 @@
 /**
- * History merge (HIS-2, HIS-8, ADR-0014): a set union of visits, capped at the newest
- * `MAX_VISITS`, with deletions as a time watermark.
+ * History merge (HIS-2, HIS-8, ADR-0016). Each record belongs to one browser, so the version with
+ * the larger HLC stands, as for tabs. The one exception is removal (HIS-8): any browser or the
+ * dashboard may remove a page from Tazamun, so the latest removal time (`clearedAt`) is kept when
+ * versions meet, and visits at or before it are dropped.
  *
- * A record's state is its visits, its deletion time (`clearedAt`; a tombstone counts as a deletion
- * at its HLC's wall time) and the fields of the live payload with the largest HLC (url, title and
- * anything a newer client added). Merging:
+ * - `clearedAt`: the latest of all inputs. A tombstone counts as a removal at its HLC's wall time.
+ * - everything else, `hlc` and visits included: from the live payload with the largest HLC. Two
+ *   live payloads with the same HLC are the same write seen twice, or a broken writer; their
+ *   visits are united and the other fields broken by canonical JSON, so the result doesn't depend
+ *   on order.
+ * - visits are then deduplicated by (time, transition), sorted newest first and capped.
  *
- * - `clearedAt`: the later of the two.
- * - `visits`: the union, without visits at or before `clearedAt`, deduplicated by
- *   (time, device, transition), sorted newest first, then capped.
- * - everything else, `hlc` included: from the live payload with the larger HLC (last writer
- *   wins). A tombstone's HLC only sets `clearedAt`; it isn't the time of the title.
+ * A removal stays a live payload with `clearedAt` (and maybe no visits), not a tombstone, so the
+ * owner's next version keeps it and the result doesn't depend on order. Only two tombstones merge
+ * into a tombstone.
  *
- * A deletion is kept as `clearedAt` on a live record, not turned into a tombstone, so the result
- * doesn't depend on the order devices see the edits in. Only two tombstones merge into a tombstone.
- *
- * Commutative, associative and idempotent (property-tested), so devices converge (REL-6).
+ * Commutative, associative and idempotent (property-tested), so devices agree (REL-6). Dropping
+ * visits by a time and capping to the newest commute, which keeps it so.
  */
 import { compare, parse } from '../hlc/index.ts';
 import {
@@ -37,6 +38,7 @@ export function mergeHistory(
   if (lives.length === 0) return lastWriterWins(local, remote);
 
   const base = lives.reduce((a, b) => (compareBase(a, b) >= 0 ? a : b));
+  const newest = lives.filter((p) => compare(parse(p.hlc), parse(base.hlc)) === 0);
 
   let clearedAt: number | undefined;
   for (const p of inputs) {
@@ -44,20 +46,40 @@ export function mergeHistory(
     if (at !== undefined && (clearedAt === undefined || at > clearedAt)) clearedAt = at;
   }
 
-  const visits = mergeVisits(
-    lives.flatMap((p) => p.data.visits),
+  const data: HistoryData = { ...base.data };
+  delete data.clearedAt;
+  if (clearedAt !== undefined) data.clearedAt = clearedAt;
+  data.visits = normalizeVisits(
+    newest.flatMap((p) => p.data.visits),
     clearedAt,
   );
-  const data: HistoryData = { ...base.data, visits };
-  if (clearedAt === undefined) delete data.clearedAt;
-  else data.clearedAt = clearedAt;
   return { ...base, data };
 }
 
 /**
- * Last writer wins for the fields other than visits and `clearedAt`. A tie is broken by those
- * fields only: visits and `clearedAt` change with every merge, so using them would make the winner
- * depend on merge order.
+ * This browser's record for a page with `visits` added (HIS-2, HIS-4): the visits it had and the
+ * new ones, without those at or before a removal, newest first and capped. The title is the new
+ * one unless it's empty. Callers compare `visits` with the old ones to see whether anything
+ * changed; re-reading known visits changes nothing.
+ */
+export function withVisits(
+  existing: HistoryData | undefined,
+  page: { readonly deviceId: string; readonly url: string; readonly title: string },
+  visits: readonly Visit[],
+): HistoryData {
+  const base: HistoryData = existing ?? { ...page, title: '', visits: [] };
+  return {
+    ...base,
+    deviceId: page.deviceId,
+    url: page.url,
+    title: page.title !== '' ? page.title : base.title,
+    visits: normalizeVisits([...base.visits, ...visits], base.clearedAt),
+  };
+}
+
+/**
+ * Last writer wins. A tie is broken by the fields other than visits and `clearedAt` only: those
+ * change with every merge, so using them would make the winner depend on merge order.
  */
 function compareBase(a: LivePayload<HistoryData>, b: LivePayload<HistoryData>): number {
   const order = compare(parse(a.hlc), parse(b.hlc));
@@ -71,12 +93,12 @@ function baseJson(p: LivePayload<HistoryData>): string {
   return canonicalJson({ ...p, data: { ...p.data, visits: undefined, clearedAt: undefined } });
 }
 
-/** Union of visits after `clearedAt`, one per (time, device, transition), newest first, capped. */
-function mergeVisits(all: readonly Visit[], clearedAt: number | undefined): Visit[] {
+/** Visits after `clearedAt`, one per (time, transition), newest first, capped. */
+function normalizeVisits(all: readonly Visit[], clearedAt: number | undefined): Visit[] {
   const byKey = new Map<string, { visit: Visit; json: string }>();
   for (const visit of all) {
     if (clearedAt !== undefined && visit.time <= clearedAt) continue;
-    const key = `${String(visit.time)}\u0000${visit.deviceId}\u0000${visit.transition}`;
+    const key = `${String(visit.time)}\u0000${visit.transition}`;
     const json = canonicalJson(visit);
     const seen = byKey.get(key);
     // Same visit with different unknown fields (from different client versions): pick one
@@ -91,7 +113,6 @@ function mergeVisits(all: readonly Visit[], clearedAt: number | undefined): Visi
 
 function newestFirst(a: Visit, b: Visit): number {
   if (a.time !== b.time) return b.time - a.time;
-  if (a.deviceId !== b.deviceId) return a.deviceId < b.deviceId ? -1 : 1;
   if (a.transition !== b.transition) return a.transition < b.transition ? -1 : 1;
   return 0;
 }
