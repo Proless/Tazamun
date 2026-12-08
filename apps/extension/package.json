@@ -24,10 +24,10 @@
   },
   "devDependencies": {
     "@wxt-dev/module-vue": "^1.0.3",
-    "fake-indexeddb": "^6.2.8",
-    "playwright": "^1.65.1",
-    "vue-tsc": "^3.3.14",
-    "web-ext": "^10.8.0",
+    "fake-indexeddb": "^6.2.9",
+    "playwright": "^1.65.2",
+    "vue-tsc": "^3.4.0",
+    "web-ext": "^10.9.0",
     "wxt": "^0.21.5"
   }
 }
